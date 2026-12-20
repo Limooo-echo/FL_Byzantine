@@ -5,9 +5,11 @@ CNN without BatchNorm, and 100 communication rounds. All accuracy and recall
 values in per-run JSON are fractions; summary tables use percentages.
 
 **Final experiments.** See [the GPU queue and reproduction guide](FINAL_EXPERIMENTS.md)
-for capped normalization, random bucketing, centered clipping, client momentum,
-selection traces, the independent seed cohort and the complete experiment matrix.
-The checked-in `results/` tables are the original midterm summaries.
+for capped normalization, random bucketing, centered clipping, fixed-radius
+norm clipping, client momentum and selection traces. The full design contains
+871 base runs and 236 follow-up runs, including 10 paired validation seeds.
+The original midterm tables are in `results/stage1`, `results/stage2` and
+`results/stage3_preview`.
 
 ## Files and proposal mapping
 

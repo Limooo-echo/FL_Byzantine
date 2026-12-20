@@ -11,8 +11,9 @@ import torch
 
 from analyze_selection import analyze, profile
 from scripts.build_manifest import build_manifest
-from scripts.report_helpers import write_json
+from scripts.report_helpers import archive_tasks, write_json
 from scripts.summarize_results import measure, match_refs, pair_effects, summarize
+from scripts.whitebox import comparison_row, comparisons
 from src.fl_trainer import ExperimentConfig, make_schedule, run_experiment
 
 
@@ -126,6 +127,8 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(row["delta_pp"], .55)
         self.assertLess(row["ci95_low_pp"], .55)
         self.assertGreater(row["ci95_high_pp"], .55)
+        _, incomplete = pair_effects(match_refs(obs[:-1]))
+        self.assertTrue(all(x["ci95_low_pp"] is None for x in incomplete))
 
     def test_missing_and_diverged(self):
         a = self.task("A", "krum_capped")
@@ -167,6 +170,83 @@ class AnalysisTests(unittest.TestCase):
             h.pop("diagnostics")
         self.assertEqual(profile(t, r)["by_run"][0]["n_selection_rounds"], 0)
         self.assertAlmostEqual(measure(t, r)["MacroF1"], 60)
+
+    def supplement(self, stage, seed, attack, method="norm_clipping", scale=1.):
+        source = self.task("main" if seed <= 44 else "F2", "mean", seed)
+        config = dict(source["config"], aggregator=method, attack=attack,
+                      num_malicious=0 if attack == "none" else 6, clip_radius_scale=scale)
+        return dict(id=f"{stage}_{seed}_{attack}_{method}_{scale}", config=config,
+                    method=method, refs=[dict(stage=stage)], priority="P10")
+
+    def test_join_disjoint_archives_and_match_f2_clean(self):
+        base = self.task("F2", "mean", seed=45)
+        extra = self.supplement("F9", 45, "whitebox_copy_norm", "mean")
+        with temporary_archive() as root:
+            for dest, task, acc in ((root, base, .88), (root / "additional", extra, .68)):
+                write_json(dest / "manifest.json", {"tasks": [task]})
+                write_json(dest / "raw_results" / (task["id"] + ".json"), sample(task, acc))
+            self.assertEqual(summarize(root), {"completed": 2})
+            analyze(root)
+            with (root / "summaries/runs.csv").open() as f:
+                row = list(csv.DictReader(f))[1]
+            self.assertEqual(row["clean_id"], base["id"])
+            self.assertEqual(row["archive"], "additional")
+            self.assertAlmostEqual(float(row["Delta_atk"]), 20)
+            self.assertTrue(comparison_row(row, "validation"))
+            self.assertFalse(comparison_row(row, "exploratory"))
+            with (root / "diagnostics/by_run.csv").open() as f:
+                self.assertEqual(len(list(csv.DictReader(f))), 2)
+            write_json(root / "additional/manifest.json", {"tasks": [base]})
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                list(archive_tasks(root))
+
+    def test_norm_comparison_retains_divergence_counts(self):
+        t = self.supplement("F10", 45, "sign_flip")
+        m = self.task("F2", "mean", seed=45, attack="sign_flip")
+        rows = [measure(t, sample(t, .7)), dict(measure(m, sample(m, .1)), diverged=1)]
+        tables = comparisons(match_refs(rows))
+        effect, = [r for r in tables["norm_clip_effects"] if r["n_pairs"]]
+        self.assertEqual(effect["clip_diverged"], 0)
+        self.assertEqual(effect["reference_diverged"], 1)
+        self.assertAlmostEqual(effect["delta_pp"], 60)
+        self.assertEqual(tables["norm_clip_pairs"][0]["reference_acc"], 10)
+
+    def test_copy_pairing_by_seed_and_complete_validation_interval(self):
+        rows = []
+        for seed in range(42, 55):
+            for a in ("whitebox_copy_norm", "whitebox_copy_raw"):
+                task = self.supplement("F10", seed, a)
+                acc = .62 if a == "whitebox_copy_raw" else .62 + (seed - 44) / 100.
+                rows.append(measure(task, sample(task, acc)))
+        for attack in ("whitebox_copy_norm", "whitebox_copy_raw"):
+            task = self.supplement("F11", 42, attack, scale=.5)
+            rows.append(measure(task, sample(task, .1)))
+            self.assertFalse(comparison_row(rows[-1], "exploratory"))
+        table = comparisons(match_refs(rows))
+        self.assertEqual(len(table["whitebox_pairs"]), 13)
+        early, final = [r for r in table["whitebox_effects"] if r["method"] == "norm_clipping"]
+        self.assertEqual(early["n_pairs"], 3)
+        self.assertIsNone(early["ci95_low_pp"])
+        self.assertEqual(final["n_pairs"], 10)
+        self.assertAlmostEqual(final["delta_pp"], 5.5)
+        self.assertLess(final["ci95_low_pp"], 5.5)
+        self.assertGreater(final["ci95_high_pp"], 5.5)
+        rows[6]["attackers"] = "mismatched"
+        partial = comparisons(match_refs(rows))["whitebox_effects"][-1]
+        self.assertEqual(partial["n_pairs"], 9)
+        self.assertIsNone(partial["ci95_low_pp"])
+
+    def test_norm_clipping_shares(self):
+        for attack in ("none", "sign_flip"):
+            task = self.supplement("F10", 42, attack)
+            r = sample(task)
+            malicious = set(r["pairing"]["schedule"]["malicious_ids"])
+            for h in r["history"]:
+                d = h["diagnostics"]
+                d["norm_clip_factors"] = [.4 if i in malicious else 1. for i in d["active_ids"]]
+            summary = profile(task, r)["by_run"][0]
+            self.assertEqual(summary["honest_clip_share"], 0.)
+            self.assertEqual(summary["malicious_clip_share"], 1. if malicious else None)
 
 
 if __name__ == "__main__":

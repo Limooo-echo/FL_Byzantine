@@ -62,7 +62,7 @@ def round_diagnostics(config, trace, active, steps, malicious, raw, uploads, att
                    target_input_norm=target_norm, copy_factors=ratios, observed_copy_factors=observed)
     if "krum_scores" in trace:
         out["krum_scores"] = _finite(trace["krum_scores"])
-    for name in ("clip_radius", "bulyan_coordinate_counts"):
+    for name in ("clip_radius", "norm_clip_factors", "bulyan_coordinate_counts"):
         if name in trace:
             out[name] = trace[name]
     if bucket_order is not None:

@@ -14,6 +14,7 @@ METHODS = {
     "krum_standard": "Krum · standard", "bulyan": "Bulyan", "krum_capped": "Krum · cap",
     "bucket_median": "Bucket-Median", "bucket_krum": "Bucket-Krum",
     "centered_clipping": "Centered clipping", "momentum_krum": "Momentum-Krum",
+    "norm_clipping": "Norm clipping",
 }
 SCENARIO = ("partition_type", "alpha", "system_mode", "dropout_k", "num_clients",
             "byzantine_bound", "num_rounds", "batch_size", "e_ref", "zeta_eval_every")
@@ -31,6 +32,20 @@ def root_arg(description):
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def archive_tasks(root):
+    """Join the two manifests in memory. Keep each immutable raw result in its own archive."""
+    seen = set()
+    for source in ("base", "additional"):
+        path = (root if source == "base" else root / "additional") / "manifest.json"
+        if source == "additional" and not path.is_file():
+            continue
+        for task in read_json(path)["tasks"]:
+            if task["id"] in seen:
+                raise ValueError("Duplicate manifest id: " + task["id"])
+            seen.add(task["id"])
+            yield dict(task, archive=source)
 
 
 def write_json(path, value):
@@ -65,13 +80,15 @@ def metadata(task):
         cohort = "validation"
     else:
         cohort = "tuned_evaluation" if seed in range(55, 58) else "other"
-    return dict(id=task["id"], stages="|".join(sorted({ref["stage"] for ref in task["refs"]})),
+    return dict(id=task["id"], archive=task.get("archive", "base"),
+                stages="|".join(sorted({ref["stage"] for ref in task["refs"]})),
                 cohort=cohort, seed=seed, **row)
 
 
 def load_run(root, task):
     """Ignore incomplete temporary files. Reject ambiguous results rather than silently pooling them."""
-    path = root / "raw_results" / (task["id"] + ".json")
+    source = root / "additional" if task.get("archive") == "additional" else root
+    path = source / "raw_results" / (task["id"] + ".json")
     if not path.is_file():
         return None
     r = read_json(path)

@@ -71,6 +71,9 @@ The supervisor validates the code and environment and uses atomic result writes.
 | P6 | F5 partial participation, F6 sensitivity and F7 critical attack | 69 |
 | P7 | Optional F8 validation grid after all preceding priorities | 20 |
 | P8 | F8 frozen winners on seeds 55–57 | 48 |
+| P9 | F10 fixed-radius norm clipping, four conditions on seeds 42–54 | 52 |
+| P10 | F9 two copying protocols, eight methods on seeds 45–54 | 160 |
+| P11 | F11 half and double the norm threshold, four conditions on seeds 42–44 | 24 |
 
 P1–P3 contain 435 unique runs. The 372 midterm entries use 324 unique runs.
 P1–P6 contain 803 configurations after reuse, including six partial participation
@@ -109,6 +112,49 @@ are excluded. Per-step selection denominators count actual participating
 honest client-rounds. Bulyan's candidate and coordinate contributions are
 reported separately. Classes are globally balanced, while local label shares vary.
 
+## Course baseline and white-box follow-up
+
+The supplement brings the total to 1,107 distinct training configurations.
+It uses its own supervisor and manifest in `archive/additional`. Run this
+from the same working directory as the primary queue once the clean Mean
+reference (seed 42) is present in the primary checksums. The process waits
+for the main queue to finish, times norm clipping on the idle GPU, and then
+starts the supplement using the selected concurrency.
+
+```bash
+mkdir -p archive/additional/logs
+nohup python -u scripts/start_followup.py --root archive --deadline "$DEADLINE" \
+  --reserve-minutes 45 >archive/additional/logs/training.log 2>&1 </dev/null &
+```
+
+The course baseline follows slide 33 of Chapter 7.6. After the attack and
+standard step scaling, apply the following rule independently to every upload.
+Here `m` is the number of participants.
+
+```text
+factor_i = 1 / max(1, ||u_i||_2 / S)
+aggregate = sum_i(factor_i * u_i) / m
+```
+
+We average the clipped updates to keep the same server learning-rate scale
+as Mean. The center is zero at every round. This operation preserves the
+direction of each nonzero input. A malicious upload inside the ball passes
+through unchanged. Capped Krum instead bounds the step-based multiplier,
+and centered clipping uses a moving center and an adaptive radius.
+
+The default S = 0.3332323431968689 is the median of 3,000 normalized input
+norms in the clean seed-42 Mean run under strong skew and heterogeneous steps.
+The computation uses no attack outcomes or accuracy values. The follow-up
+manifest records the reference ID, SHA-256, observed median and frozen S.
+Replays use the frozen S even if their observed median differs. Only F11
+varies S. Each run records the actual factors and radius for verification.
+
+F9 reuses the F2 clean runs and fills in both copy conditions for the original
+eight common-rate methods. F10 adds a ninth common-rate method, giving
+11 configurations when raw and capped Krum are included. The supplemental
+comparisons were added after looking at the initial three seeds. F9–F11
+are reported separately from the prespecified primary contrast.
+
 ## Transfer, validate, and analyze
 
 Use an SSH host entry with a verified server key and existing authentication.
@@ -120,9 +166,14 @@ python scripts/sync_archive.py --host "$SSH_TARGET" --port "$SSH_PORT" \
   --key "$SSH_KEY" --known-hosts "$KNOWN_HOSTS" --root archive \
   --remote "$REMOTE_ARCHIVE" --python "$REMOTE_PYTHON" \
   --watch-until "$DEADLINE" --interval 900 --analyze
+# Start this second watcher in a separate terminal when using the supplement.
+python scripts/sync_archive.py --host "$SSH_TARGET" --port "$SSH_PORT" \
+  --key "$SSH_KEY" --known-hosts "$KNOWN_HOSTS" --root archive/additional \
+  --remote "$REMOTE_ARCHIVE/additional" --python "$REMOTE_PYTHON" \
+  --watch-until "$DEADLINE" --interval 900 --analyze --analysis-root archive --wait-for-main
 ```
 
-Omit `--watch-until` to sync once. The watcher verifies SHA-256 digests and
+Omit `--watch-until` and `--wait-for-main` to sync once. The watcher verifies SHA-256 digests and
 uses an allowlist of metadata and manifest-listed result IDs. Keep one watcher
 per local directory. If the computer sleeps, reconnect and synchronize again.
 Prepare `archive/data` locally with the same four input files for verification.
@@ -130,8 +181,10 @@ Run these commands on a consistent local snapshot:
 
 ```bash
 python scripts/verify_archive.py --root archive
+python scripts/verify_archive.py --root archive/additional
 python scripts/summarize_results.py --root archive
 python analyze_selection.py --root archive
+python scripts/compare_midterm.py --root archive
 python plot_final.py --root archive
 ```
 
@@ -142,3 +195,11 @@ Inspect `summaries/overview.md`, `diagnostics/overview.md`, `summaries/coverage.
 stay blank. Each archived result records its source hash, configuration,
 pairing metadata and observed history. Match results across devices at the
 configuration level, since floating-point trajectories can differ.
+
+The analysis joins the two disjoint manifests in memory. See
+`summaries/midterm_reproduction.md` for the 124 comparisons with the old tables,
+`summaries/whitebox_effects.csv` for within-method protocol differences, and
+`summaries/norm_clip_effects.csv` for clipping versus the three references.
+All differences use percentage points. Intervals for the secondary comparisons
+are unadjusted for multiple testing. Seed-level pair IDs are retained in the
+companion tables. Missing or mismatched runs cannot fill a pair.

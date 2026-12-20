@@ -106,9 +106,29 @@ def main():
                    help="ISO deadline including timezone. Without it, synchronize just once.")
     p.add_argument("--interval", type=int, default=900)
     p.add_argument("--analyze", action="store_true")
+    p.add_argument("--analysis-root", type=Path, help="Parent archive for combined summaries.")
+    p.add_argument("--wait-for-main", action="store_true",
+                   help="Start supplemental polling after the main backup is complete.")
     args = p.parse_args()
     if args.watch_until and args.watch_until.tzinfo is None:
         p.error("Timezone offset required")
+    if args.wait_for_main:
+        if not args.watch_until or not args.analysis_root or args.analysis_root.resolve() == args.root.resolve():
+            p.error("--wait-for-main requires --watch-until and a separate --analysis-root")
+        print("Waiting for the main backup.", flush=True)
+        marker = args.analysis_root / "backup.json"
+        while time.time() < args.watch_until.timestamp():
+            if marker.exists():
+                main_backup = json.loads(marker.read_bytes())
+                if main_backup["state"] == "finished" and main_backup["verified"] == main_backup["total"]:
+                    # Leave time for final analysis by the main watcher and GPU calibration.
+                    time.sleep(max(0, 90 - (time.time() - marker.stat().st_mtime)))
+                    break
+                if main_backup["state"] in FINAL:
+                    raise RuntimeError("Incomplete primary archive. Inspect its status before continuing.")
+            time.sleep(30)
+        else:
+            raise TimeoutError("Primary backup did not finish within the allocation.")
     next_sync, last_phase = 0, None
     while True:
         try:
@@ -126,8 +146,9 @@ def main():
                 last_phase = phase
                 next_sync = started + args.interval
                 if args.analyze and status["counts"]:
-                    for script in ("scripts/summarize_results.py", "analyze_selection.py", "plot_final.py"):
-                        subprocess.run([sys.executable, "-B", str(ROOT/script), "--root", str(args.root)],
+                    for script in ("scripts/summarize_results.py", "analyze_selection.py",
+                                   "scripts/compare_midterm.py", "plot_final.py"):
+                        subprocess.run([sys.executable, "-B", str(ROOT/script), "--root", str(args.analysis_root or args.root)],
                                        cwd=ROOT, check=True, timeout=600)
             if final or last_poll or not args.watch_until:
                 return

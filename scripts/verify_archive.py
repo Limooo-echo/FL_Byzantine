@@ -22,7 +22,10 @@ def verify(root, require_complete=False, source=None):
             if digest(source / name) != h:
                 raise ValueError("Source differs from deployment: " + name)
     for name, h in env["data"].items():
-        if digest(root / "data" / name) != h:
+        data_dir = root / "data"
+        if root.name == "additional" and not data_dir.exists():
+            data_dir = root.parent / "data"
+        if digest(data_dir / name) != h:
             raise ValueError("Dataset checksum mismatch: " + name)
     extra = {p.stem for p in (root / "raw_results").glob("*.json")} - set(checks)
     if extra:
@@ -69,6 +72,11 @@ def verify(root, require_complete=False, source=None):
                 check(len(d["selected_ids"]) == c["bucket_size"] and set(d["selected_ids"]) <= set(a), "Krum winner")
                 if "counterfactual_krum" in d:
                     check(d["counterfactual_krum"][c["norm_mode"]] == d["selected_ids"][0], "shadow selection")
+            if c["aggregator"] == "norm_clipping":
+                radius = manifest["calibration"]["radius"] * c["clip_radius_scale"]
+                check(d["clip_radius"] == radius and len(d["norm_clip_factors"]) == len(a), "norm radius")
+                for norm,factor in zip(d["input_norms"], d["norm_clip_factors"]):
+                    check(norm is not None and abs(factor-1/max(1,norm/radius)) < 1e-5,"norm factor")
             if c["aggregator"] == "bulyan":
                 keep = len(a) - 4*c["byzantine_bound"]
                 check(len(d["selected_ids"])==len(a)-2*c["byzantine_bound"], "Bulyan candidates")

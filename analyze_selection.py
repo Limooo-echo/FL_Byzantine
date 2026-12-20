@@ -8,8 +8,9 @@ from collections import Counter, defaultdict
 import numpy as np
 from scipy.stats import rankdata
 
-from scripts.report_helpers import (DESIGN, METHODS, avg, group_by, load_run, metadata, read_json,
+from scripts.report_helpers import (DESIGN, METHODS, archive_tasks, avg, group_by, load_run, metadata,
                                     root_arg, stats, write_csv)
+from scripts.whitebox import CONDITIONS
 
 
 def ratio(a, b):
@@ -50,6 +51,7 @@ def profile(task, run):
     sums, shadow = defaultdict(list), defaultdict(Counter)
     selected_bias, participant_mix, bulyan_bias = [], [], []
     malicious_hist, target_hist, winners = Counter(), Counter(), Counter()
+    clip_n, clipped = Counter(), Counter()
     target_rows = []
     valid, no_honest, contaminated, total_slots, malicious_slots = 0, 0, 0, 0, 0
     for h in run["history"]:
@@ -63,6 +65,14 @@ def profile(task, run):
         if h["diverged"]:
             continue
         clients = active[~malicious[active]]
+        if "norm_clip_factors" in d:
+            factors = np.asarray(d["norm_clip_factors"], dtype=float)
+            if (factors.shape != active.shape or not np.isfinite(factors).all()
+                    or (factors < 0).any() or (factors > 1).any()):
+                raise ValueError("Invalid norm clipping factors for active clients")
+            for group, mask in (("honest", ~malicious[active]), ("malicious", malicious[active])):
+                clip_n[group] += int(mask.sum())
+                clipped[group] += int((factors[mask] < 1.).sum())
         if h.get("attack_target_client") is not None:
             target = h["attack_target_client"]
             target_hist[int(steps[target])] += 1
@@ -162,6 +172,10 @@ def profile(task, run):
         contaminated_round_rate=ratio(contaminated, valid), malicious_selection_share=ratio(malicious_slots, total_slots),
         selection_bias_recall_rho=class_association(rows["by_class"], "selection_bias"),
         coord_bias_recall_rho=class_association(rows["by_class"], "coord_bias"),
+        honest_clip_total=clip_n["honest"], malicious_clip_total=clip_n["malicious"],
+        honest_clipped=clipped["honest"], malicious_clipped=clipped["malicious"],
+        honest_clip_share=ratio(clipped["honest"], clip_n["honest"]),
+        malicious_clip_share=ratio(clipped["malicious"], clip_n["malicious"]),
         actual_max_malicious_frac=max(sums["active_malicious_frac"]),
         **{k: avg(v) for k, v in sums.items()},
         **{f"rounds_f{f}": malicious_hist[f] for f in range(task["config"]["byzantine_bound"] + 1)},
@@ -221,6 +235,17 @@ def mechanism_report(path, tables):
             lines.append("| " + " | ".join([title, METHODS[m]] + cells) + " |")
     lines.extend(["", "仅将实际参与的诚实客户端计入机会分母。没有诚实客户端入选的轮次无法计算类别偏差。"
                   "发散时排除人工填充的召回率。Bulyan 的逐坐标保留比例另见 by_group.csv。"])
+    norm = [r for r in runs if "F10" in r["stages"].split("|") and r["clip_radius_scale"] == 1]
+    if norm:
+        lines.extend(["", "## 固定半径下的范数裁剪比例", "",
+                      "只计入有裁剪记录的实际参训人次，以缩放因子小于 1 判定为被裁剪。两组各自使用对应分母。"
+                      "敏感性分析的其他半径不并入此表。", "",
+                      "| 种子 | 条件 | 诚实客户端 (%) | 恶意客户端 (%) |", "|---|---|---:|---:|"])
+        for cohort, name in (("exploratory", "42–44"), ("validation", "45–54")):
+            for attack in CONDITIONS:
+                seq = [r for r in norm if r["cohort"] == cohort and r["attack"] == attack]
+                cells = [cell(r[k] for r in seq) for k in ("honest_clip_share", "malicious_clip_share")]
+                lines.append("| " + " | ".join([name, attack] + cells) + " |")
     tmp = path.with_suffix(".md.tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     tmp.replace(path)
@@ -228,7 +253,7 @@ def mechanism_report(path, tables):
 
 def analyze(root):
     tables = {key: [] for key in ("by_client", "by_group", "by_class", "by_run", "shadow", "attack_targets")}
-    for task in read_json(root / "manifest.json")["tasks"]:
+    for task in archive_tasks(root):
         if all(ref["stage"] == "F8_tune" for ref in task["refs"]):
             continue
         run = load_run(root, task)
@@ -245,6 +270,7 @@ def analyze(root):
         "by_class": (("label",), ("recall", "selection_bias", "coord_bias")),
         "by_run": ((), ("contaminated_round_rate", "malicious_selection_share", "active_malicious_frac",
                         "selection_bias_recall_rho", "coord_bias_recall_rho",
+                        "honest_clip_share", "malicious_clip_share",
                         "norm_ratio", "cosine", "clean_bucket_count", "contaminated_bucket_count",
                         "honest_input_dispersion", "clean_bucket_dispersion", "clip_radius")),
     }

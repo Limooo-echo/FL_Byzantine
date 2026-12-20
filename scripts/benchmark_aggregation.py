@@ -31,7 +31,7 @@ def permutation(seed, round_index, n):
 
 
 @torch.no_grad()
-def benchmark(device, warmup, repeats):
+def benchmark(device, warmup, repeats, norm_only=False):
     if warmup < 0 or repeats < 1:
         raise ValueError("Use a nonnegative warmup count and at least one timed repetition.")
     torch.set_num_threads(1)
@@ -49,7 +49,9 @@ def benchmark(device, warmup, repeats):
     if raw.is_cuda:
         print(torch.cuda.get_device_name(raw.device), flush=True)
     options = {name: _defense(name, params) for name in ALL}
-    times = {(name, scope): [] for name in ALL for scope in ("aggregation", "full")}
+    if norm_only:
+        options = {"norm_clipping": _defense("norm_clipping", params)}
+    times = {(name, scope): [] for name in options for scope in ("aggregation", "full")}
     # Keep independent previous centers per scope. Momentum is only in full.
     memory, centers = {}, {}
     order_rng = np.random.default_rng(seed)
@@ -102,8 +104,9 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--warmup", default=20, type=int)
     parser.add_argument("--repeats", default=100, type=int)
+    parser.add_argument("--norm-only", action="store_true", help="Time just the fixed-radius norm clipper.")
     args = parser.parse_args()
-    rows = benchmark(args.device, args.warmup, args.repeats)
+    rows = benchmark(args.device, args.warmup, args.repeats, args.norm_only)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.out.with_suffix(args.out.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8", newline="") as f:

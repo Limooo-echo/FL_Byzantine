@@ -2,7 +2,7 @@
 
 Render only observed values. Blank heatmap cells are unavailable or excluded. Per-seed
 metrics are aggregated last. Plots use the pre-specified exploratory cohorts (42–44);
-independent validation results have their own paired-effect tables.
+independent validation results have a separate heatmap and paired-effect tables.
 """
 import csv
 from pathlib import Path
@@ -14,19 +14,19 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from scripts.report_helpers import METHODS, load_run, read_json, root_arg, write_json
+from scripts.report_helpers import METHODS, archive_tasks, load_run, root_arg, write_json
+from scripts.whitebox import STANDARD, comparison_row
 
 
 INK = "#163147"
 MUTED = "#435E70"
 BLUE, TEAL, CLAY = "#2866B1", "#008373", "#B64B31"
 COLORS = dict(zip(METHODS, ("#667687", "#A95813", "#A23638", BLUE, "#704796",
-                           TEAL, "#AC336E", "#357236", "#156177", "#725336")))
+                           TEAL, "#AC336E", "#357236", "#156177", "#725336", "#C25709")))
 NAMES = dict(METHODS)
 NAMES["krum_raw"] = "Krum · raw"
 KRUM = ("krum_raw", "krum_standard", "krum_capped")
 CLASSIC = ("mean", "median", "krum_raw", "bulyan")
-STANDARD = [name for name in METHODS if name not in ("krum_raw", "krum_capped")]
 ATTACKS = ["none", "sign_flip", "whitebox_copy_norm", "whitebox_copy_raw"]
 LABELS = ["Clean", "Sign flip", "Copy norm", "Copy raw"]
 CLASSES = ["T-shirt", "Trouser", "Pullover", "Dress", "Coat", "Sandal", "Shirt", "Sneaker", "Bag", "Boot"]
@@ -84,7 +84,7 @@ def shared_legend(fig, axes):
                    frameon=False, bbox_to_anchor=(0.5, 0.07), columnspacing=1.25, handlelength=1.4)
 
 
-def heatmap(ax, matrix, labels, methods, unit, vmax=100):
+def heatmap(ax, matrix, labels, methods, unit, vmax=100, expected=3):
     values, _, n = np.asarray(matrix).transpose(2, 0, 1)
     ax.imshow(np.ma.masked_invalid(values), interpolation="nearest", vmin=0, vmax=vmax,
               aspect="auto", cmap="YlGnBu")
@@ -94,7 +94,7 @@ def heatmap(ax, matrix, labels, methods, unit, vmax=100):
     ax.set_title(unit, pad=10)
     for (i, j), x in np.ndenumerate(values):
         if np.isfinite(x):
-            text = f"{x:.1f}" + (f"\n(n={int(n[i, j])})" if n[i, j] < 3 else "")
+            text = f"{x:.1f}" + (f"\n(n={int(n[i, j])})" if n[i, j] != expected else "")
             ax.text(j, i, text, color="white" if x > 60 else INK, ha="center", va="center",
                     fontsize=9.5, linespacing=1)
 
@@ -109,7 +109,7 @@ class Figures:
         self.groups = read_table(self.root / "diagnostics/by_group.csv")
         self.classes = read_table(self.root / "diagnostics/by_class.csv")
         self.info = read_table(self.root / "diagnostics/by_run.csv")
-        self.manifest = {x["id"]: x for x in read_json(self.root / "manifest.json")["tasks"]}
+        self.manifest = {x["id"]: x for x in archive_tasks(self.root)}
         self.raw = {}
 
     def history(self, row):
@@ -240,7 +240,8 @@ class Figures:
                    xlabel="Dominant label share · tercile", title="Krum" if method == "krum_raw" else "Bulyan candidates")
         self.save("fig05_concentration", fig, "Fixed local steps (5) · terciles computed within each honest client set · ±1 SD", True)
 
-        rows = [r for r in self.classes if has(r, "A", "main") and r["attack"] == "sign_flip" and r["recall"]]
+        rows = [r for r in self.classes if (has(r, "A") or comparison_row(r, "exploratory"))
+                and r["attack"] == "sign_flip" and r["recall"]]
         methods = [m for m in METHODS if pick(rows, method=m)]
         fig, (ax,) = canvas(height=1.85 + .47 * max(len(methods), 3), width=9.3)
         if methods:
@@ -249,13 +250,22 @@ class Figures:
         self.save("fig06_recall", fig, "Diverged runs excluded · cells with fewer than three seeds are marked")
 
     def comparison(self):
-        rows = [r for r in self.runs if has(r, "main")]
+        rows = [r for r in self.runs if comparison_row(r, "exploratory")]
         methods = [m for m in STANDARD if pick(rows, method=m)]
         fig, (ax,) = canvas(height=1.45 + .50 * max(len(methods), 3))
         if methods:
             matrix = [[estimate(pick(rows, method=m, attack=a), "Acc_attack") for a in ATTACKS] for m in methods]
             heatmap(ax, matrix, LABELS, methods, "Test accuracy (%) · Dir(0.1) · standard normalization")
-        self.save("fig07_defenses", fig, "Blank cells are unavailable · n=3 unless marked · " + PENALTY)
+        self.save("fig07_defenses", fig, "Exploratory seeds 42–44 · n=3 unless marked · " + PENALTY)
+
+        if any(t["archive"] == "additional" for t in self.manifest.values()):
+            rows = [r for r in self.runs if comparison_row(r, "validation")]
+            fig, (ax,) = canvas(height=6.4)
+            if rows:
+                matrix = [[estimate(pick(rows, method=m, attack=a), "Acc_attack") for a in ATTACKS]
+                          for m in STANDARD]
+                heatmap(ax, matrix, LABELS, STANDARD, "Test accuracy (%) · independent seeds 45–54", expected=10)
+            self.save("fig13_validation", fig, "Blank cells are unavailable · n=10 unless marked · " + PENALTY)
 
         fig, axes = canvas(2, height=4.1)
         for ax, lr in zip(axes, (.05, .1)):
@@ -314,14 +324,19 @@ class Figures:
         fig, (ax,) = canvas(height=4.85)
         file = self.root / "summaries/benchmark_aggregation.csv"
         benchmark = read_table(file) if file.exists() else []
-        data = [r for r in self.runs if has(r, "A", "main") and r["attack"] == "sign_flip"]
+        extra = self.root / "additional/summaries/benchmark_aggregation.csv"
+        if extra.exists():
+            benchmark.extend(pick(read_table(extra), method="norm_clipping"))
+        data = [r for r in self.runs if (has(r, "A") or comparison_row(r, "exploratory"))
+                and r["attack"] == "sign_flip"]
         for m in METHODS:
             timings = pick(benchmark, method=m, scope="full")
             y, sd, n = estimate(pick(data, method=m), "Acc_attack")
             if timings and n:
                 x = float(timings[0]["median_ms"])
                 if x > 0:
-                    ax.errorbar([x], [y], yerr=[sd] if n > 1 else None, color=COLORS[m], fmt="o",
+                    ax.errorbar([x], [y], yerr=[sd] if n > 1 else None, color=COLORS[m],
+                                fmt="D" if m == "norm_clipping" else "o",
                                 ms=7, capsize=3, label=NAMES[m])
         if ax.has_data():
             ax.set_xscale("log")
@@ -330,6 +345,42 @@ class Figures:
                ylabel="Test accuracy (%)")
         self.save("fig12_cost", fig, "Dir(0.1) · heterogeneous local steps · ±1 SD · " + PENALTY)
 
+    def norm_clipping(self):
+        main = [r for r in self.info if has(r, "F10") and r["cohort"] == "validation"]
+        sweep = [r for r in self.runs if has(r, "F10", "F11") and r["cohort"] == "exploratory"]
+        if not main and not sweep:
+            return
+        fig, (left, right) = canvas(2, height=4.6, width=10.8)
+        y = np.arange(4)
+        for field, name, color, offset in (("honest_clip_share", "Honest", BLUE, -.15),
+                                           ("malicious_clip_share", "Malicious", CLAY, .15)):
+            for i, attack in enumerate(ATTACKS):
+                x, sd, n = estimate(pick(main, attack=attack), field, 100)
+                if n:
+                    left.barh(i + offset, x, height=.26, color=color,
+                              label=name if i == int(field == "malicious_clip_share") else None)
+                    left.text(x + 1.4, i + offset, f"{x:.1f}", va="center", fontsize=9, color=INK)
+        left.set(yticks=y, yticklabels=LABELS, xlim=(0, 116), xticks=range(0, 101, 25),
+                 ylim=(3.5, -.5), title="Uploads clipped at S (%)", xlabel="Validation seeds 45–54")
+        left.grid(False, axis="y")
+        for j, (scale, name, color) in enumerate(((.5, "0.5 S", MUTED), (1., "S", TEAL), (2., "2 S", INK))):
+            for i, attack in enumerate(ATTACKS):
+                rows = [r for r in sweep if r["attack"] == attack and float(r["clip_radius_scale"]) == scale]
+                x, sd, n = estimate(rows, "Acc_attack")
+                if n:
+                    right.errorbar(x, i + .19*(j-1), xerr=sd if n > 1 else None,
+                                   fmt=("s", "o", "^")[j], color=color, capsize=3, ms=6,
+                                   label=name if i == 0 else None)
+        right.set(yticks=y, yticklabels=LABELS, ylim=(3.5, -.5), title="Test accuracy (%)",
+                  xlabel="Exploratory seeds 42–44 · mean ± SD")
+        right.grid(False, axis="y")
+        right.margins(x=.1)
+        for ax in (left, right):
+            if ax.get_legend_handles_labels()[0]:
+                ax.legend(frameon=False, ncol=3, bbox_to_anchor=(.5, -.24), loc="upper center")
+        self.save("fig14_norm_clipping", fig,
+                  "Fixed L2 radius S = 0.33323 · equal weight per seed · no malicious uploads in clean rounds")
+
     def render(self):
         self.flow()
         self.heterogeneity()
@@ -337,6 +388,7 @@ class Figures:
         self.comparison()
         self.buckets()
         self.extensions()
+        self.norm_clipping()
         write_json(self.out / "index.json", self.report)
         print(f"Rendered {sum(x == 'rendered' for x in self.report.values())} figures. See {self.out / 'index.json'}")
 

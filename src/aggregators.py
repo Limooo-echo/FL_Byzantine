@@ -5,6 +5,11 @@ import time
 import torch
 
 
+# Median of the 3,000 standard-normalized uploads in the seed-42 clean Mean run.
+# This radius stays fixed across rounds, seeds and attacks.
+NORM_CLIP_REFERENCE = 0.3332323431968689
+
+
 def step_normalize(updates, local_steps, e_ref=5.0, cap=None):
     """Scale submitted deltas by E_ref / E_i, optionally capping the factor."""
     steps = torch.as_tensor(local_steps, dtype=updates.dtype, device=updates.device)
@@ -20,6 +25,17 @@ def step_normalize(updates, local_steps, e_ref=5.0, cap=None):
 
 def agg_mean(U):
     return U.mean(dim=0)
+
+
+def agg_norm_clipping(U, radius, *, diagnostics=None):
+    """Project each input onto a fixed L2 ball about zero, then average."""
+    if not math.isfinite(radius) or radius <= 0:
+        raise ValueError("Norm clipping radius must be finite and positive.")
+    # The denominator remains one for zero, interior and boundary inputs.
+    factors = (U.norm(dim=1) / radius).clamp_min(1).reciprocal()
+    if diagnostics is not None:
+        diagnostics.update(clip_radius=float(radius), norm_clip_factors=factors.tolist())
+    return (U * factors[:, None]).mean(dim=0)
 
 
 def agg_median(U):
@@ -152,6 +168,8 @@ def aggregate(name, U, b, *, diagnostics=None, bucket_order=None, bucket_size=1,
             raise ValueError("Too few buckets for a majority of honest buckets.")
     if name == "mean":
         result = agg_mean(U)
+    elif name == "norm_clipping":
+        result = agg_norm_clipping(U, NORM_CLIP_REFERENCE * clip_radius_scale, diagnostics=diagnostics)
     elif name == "median":
         result = agg_median(U)
     elif name == "krum":

@@ -12,8 +12,9 @@ from scipy.stats import t
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.report_helpers import (DESIGN, METHODS, SCENARIO, avg, group_by, load_run, metadata, pairing_id,
-                                    read_json, root_arg, stats, write_csv, write_json)
+from scripts.report_helpers import (DESIGN, METHODS, SCENARIO, archive_tasks, avg, group_by, load_run, metadata,
+                                    pairing_id, root_arg, stats, write_csv, write_json)
+from scripts.whitebox import STANDARD, comparison_row, supplemental_report
 
 
 MIDTERM = ("stage1", "stage2", "stage3_preview")
@@ -25,6 +26,7 @@ def measure(task, run):
     s, test, history = run["summary"], run["final_test"], run["history"]
     diverged = bool(s["diverged"])
     return dict(**metadata(task), pairing=pairing_id(run),
+                attackers="|".join(map(str, sorted(run["pairing"]["schedule"]["malicious_ids"]))),
                 code_sha256=run.get("run_meta", {}).get("code_sha256"),
                 elapsed_seconds=run.get("run_meta", {}).get("elapsed_seconds"),
                 Acc_attack=100 * test["acc"], val_acc=100 * run["final_val"]["acc"],
@@ -80,7 +82,7 @@ def grouped(rows, columns):
 def pair_effects(rows):
     """Each contrast is method minus standard Krum, matched on seed, learning rates and assignment."""
     metrics = ("Acc_attack", "MinClassRecall", "MacroF1", "Delta_atk")
-    match = ("seed", "pairing", "cohort", "attack", "num_malicious", "eta_l", "eta_s") + SCENARIO
+    match = ("seed", "pairing", "attackers", "cohort", "attack", "num_malicious", "eta_l", "eta_s") + SCENARIO
     pairs = []
     for _, group in group_by(rows, match):
         baseline = [r for r in group if r["method"] == "krum_standard"]
@@ -107,23 +109,26 @@ def pair_effects(rows):
             desc = stats(valid, (name,))
             n, diff, sd = len(valid), desc[name], desc[name + "_std"]
             lo = hi = None
-            if key["cohort"] == "validation" and n > 1:
+            complete = key["cohort"] == "validation" and sorted(r["seed"] for r in valid) == list(range(45, 55))
+            if complete:
                 half = float(t.ppf(0.975, n - 1)) * sd / (n ** 0.5)
                 lo, hi = diff - half, diff + half
             contrasts.append(dict(key, reference="krum_standard", metric=metric, n_pairs=n,
                                   seeds="|".join(str(r["seed"]) for r in valid),
                                   delta_pp=diff, sd_pp=sd, ci95_low_pp=lo, ci95_high_pp=hi,
-                                  complete_validation=(key["cohort"] == "validation" and n == 10)))
+                                  complete_validation=complete))
     return pairs, contrasts
 
 
 def overview(output, coverage, rows, effects):
-    stages = {}
+    stages, archives = {}, {}
     for entry in coverage:
+        archives.setdefault(entry["archive"], Counter())[entry["status"]] += 1
         for stage in entry["stages"].split("|"):
-            stages.setdefault(stage, Counter())[entry["status"]] += 1
+            stages.setdefault((entry["archive"], stage), Counter())[entry["status"]] += 1
     counts = Counter(r["status"] for r in coverage)
-    stages_table = []
+    stages_table, archive_table = [], []
+    extra = "additional" in archives
     lines = [
         "# 期末实验进度与结果",
         "",
@@ -138,13 +143,18 @@ def overview(output, coverage, rows, effects):
         "| 组别 | 计划 | 完成 | 发散 | 缺失 | 无效 |",
         "|---|---:|---:|---:|---:|---:|",
     ]
-    for stage, c in stages.items():
-        row = {"stage": stage, "planned": sum(c.values())}
-        for k in ("completed", "diverged", "missing", "invalid"):
-            row[k] = c[k]
-        lines.append("| " + " | ".join(str(v) for v in row.values()) + " |")
-        stages_table.append(row)
+    for source, c in archives.items():
+        archive_table.append(dict(archive=source, planned=sum(c.values()),
+                                  **{k: c[k] for k in ("completed", "diverged", "missing", "invalid")}))
+    for (source, stage), c in stages.items():
+        stages_table.append(dict(stage=stage, planned=sum(c.values()),
+                                 **{k: c[k] for k in ("completed", "diverged", "missing", "invalid")},
+                                 archive=source))
+    for row in (archive_table if extra else []) + stages_table:
+        fields = ("planned", "completed", "diverged", "missing", "invalid")
+        lines.append("| " + row.get("stage", row["archive"]) + " | " + " | ".join(str(row[k]) for k in fields) + " |")
     write_csv(output / "stage_coverage.csv", stages_table)
+    write_csv(output / "archive_coverage.csv", archive_table)
     lines += [
         "",
         "## 统一学习率下的主要比较",
@@ -156,9 +166,9 @@ def overview(output, coverage, rows, effects):
         "| 方法 | 无攻击 | 反向攻击 | 归一化感知复制 | 原始空间复制 |",
         "|---|---:|---:|---:|---:|",
     ]
-    main = [r for r in rows if "main" in r["stages"].split("|")]
-    for m in METHODS:
-        if m in ("krum_raw", "krum_capped"):
+    main = [r for r in rows if comparison_row(r, "exploratory")]
+    for m in STANDARD:
+        if m == "norm_clipping" and not extra:
             continue
         cells = [METHODS[m]]
         for attack in ("none", "sign_flip", "whitebox_copy_norm", "whitebox_copy_raw"):
@@ -188,6 +198,8 @@ def overview(output, coverage, rows, effects):
         if r["complete_validation"]:
             ci = f"，配对均值的 95% t 区间为 [{r['ci95_low_pp']:.2f}, {r['ci95_high_pp']:.2f}] 个百分点"
         lines.append(f"- {title}已有 {r['n_pairs']}/{total} 对，均值差为 {r['delta_pp']:+.2f} 个百分点{ci}。")
+    if extra:
+        lines.extend(supplemental_report(output, rows))
     lines += ["", "## 数据口径", "",
               "- CSV 中的 Acc、MinClassRecall 和 MacroF1 均为百分数。诊断表中的比例为 0 到 1 的小数。",
               "- 缺席实验从 30 人中无放回抽取 27 人。期望恶意占比为 20%，最大值为 6/27。",
@@ -199,14 +211,9 @@ def overview(output, coverage, rows, effects):
 
 
 def summarize(root):
-    manifest = read_json(root / "manifest.json")
     output = root / "summaries"
     entries, coverage, by_stage = [], [], {s: [] for s in MIDTERM}
-    seen = set()
-    for task in manifest["tasks"]:
-        if task["id"] in seen:
-            raise ValueError("Duplicate manifest id: " + task["id"])
-        seen.add(task["id"])
+    for task in archive_tasks(root):
         row = dict(**metadata(task), priority=task["priority"], status="missing", message=None)
         coverage.append(row)
         try:
@@ -235,6 +242,10 @@ def summarize(root):
         write_csv(output / (name + ".csv"), rows)
     overview(output, coverage, observations, effects)
     write_json(output / "summary.json", data["summary"])
+    for stage in ("F9", "F10", "F11"):
+        if any(stage in row["stages"].split("|") for row in coverage):
+            matches = [r for r in observations if stage in r["stages"].split("|")]
+            write_csv(output / stage / "summary.csv", grouped(matches, DESIGN))
     for stage, rows in by_stage.items():
         stats_rows = grouped(match_refs(rows, tuned=True), ("purpose", "eta_s_scale") + DESIGN)
         write_json(output / stage / "summary.json", stats_rows)

@@ -57,7 +57,7 @@ class ExperimentConfig:
     def __post_init__(self):
         choices = {"partition_type": {"iid", "dirichlet"}, "system_mode": {"homo", "hetero"},
                    "attack": {"none", "sign_flip", "whitebox_copy_norm", "whitebox_copy_raw"},
-                   "aggregator": {"mean", "median", "krum", "bulyan", "centered_clipping"},
+                   "aggregator": {"mean", "median", "krum", "bulyan", "centered_clipping", "norm_clipping"},
                    "norm_mode": {None, "raw", "standard", "capped"}}
         for name, allowed in choices.items():
             if getattr(self, name) not in allowed:
