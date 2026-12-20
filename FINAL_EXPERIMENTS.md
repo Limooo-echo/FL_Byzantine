@@ -203,3 +203,20 @@ The analysis joins the two disjoint manifests in memory. See
 All differences use percentage points. Intervals for the secondary comparisons
 are unadjusted for multiple testing. Seed-level pair IDs are retained in the
 companion tables. Missing or mismatched runs cannot fill a pair.
+
+## Compact results for the full design
+
+After both queues and the analysis commands have finished, run:
+
+```bash
+python scripts/export_final.py --root archive --out archive/final
+```
+
+This command verifies both raw archives, the independent seed roster,
+the 117 protocol pairs, the 156 clipping contrasts and all 14 plots. It
+copies the lightweight artifacts and provenance. The Chinese narrative
+and the four-page PDF in the repository are separate editorial summaries.
+The full coverage table indexes 1,107 distinct runs. The common tables
+contain 1,039, with the 20 additional validation-only runs and 48 tuned
+evaluations kept separate. The 24-row validation grid reuses four clean
+controls. Never concatenate the grid with the common tables as new runs.

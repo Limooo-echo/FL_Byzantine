@@ -11,6 +11,11 @@ norm clipping, client momentum and selection traces. The full design contains
 The original midterm tables are in `results/stage1`, `results/stage2` and
 `results/stage3_preview`.
 
+**期末结果** · [四页中文简报](results/final/FL_Byzantine_Results_CN.pdf) ·
+[主要结论与数据索引](results/final/README.md) ·
+[10 个种子独立验证](results/final/figures/fig13_validation.pdf) ·
+[范数裁剪与阈值敏感性](results/final/figures/fig14_norm_clipping.pdf)
+
 ## Files and proposal mapping
 
 - `src/model.py`: the specified CNN and flat parameter helpers.

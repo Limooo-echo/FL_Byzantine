@@ -1,0 +1,22 @@
+{
+  "bucket_median": {
+    "eta_l": 0.1,
+    "eta_s": 1.0,
+    "mean_val_acc": 0.7956666666666666
+  },
+  "bucket_krum": {
+    "eta_l": 0.1,
+    "eta_s": 1.0,
+    "mean_val_acc": 0.7165
+  },
+  "centered_clipping": {
+    "eta_l": 0.1,
+    "eta_s": 1.0,
+    "mean_val_acc": 0.8385
+  },
+  "momentum_krum": {
+    "eta_l": 0.05,
+    "eta_s": 1.0,
+    "mean_val_acc": 0.6776666666666666
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "tasks": 236,
+  "verified": 236,
+  "missing": 0,
+  "states": {
+    "complete": 236
+  },
+  "priorities": {
+    "P10": 160,
+    "P11": 24,
+    "P9": 52
+  },
+  "environment": {
+    "code_sha256": "8251cf9fd388e28459cb29924af512bbced8208ad148fb397c40a3a1d881fbff",
+    "files": {
+      "src/aggregators.py": "e4f3c7212520be4f323582185f57c30196c63ef64e86d9cea59dac09f51bcf37",
+      "src/attacks.py": "7e2a7ab901a2964246f206b4400240f630a673e8e8941300ea63709c1142c395",
+      "src/data.py": "487d3ac78489143de461c8a284dbec1d6d531391719158a659aee580ea19dec0",
+      "src/diagnostics.py": "fa5ed68f3346918ac496b8bd13fa05c7e9198d6db8a5a571389fe169782585d7",
+      "src/fl_trainer.py": "35e546d28b318492c81daf868c50e1c49650db99312283218e2e001aebb6a5c4",
+      "src/metrics.py": "93cd1a6b5d959ad5ffb79645461feea7c2641bde842ddf620261f58d95efef0b",
+      "src/model.py": "5e47e6a9ca670c5ef1994330037b950bab45bace6156e98df34ed6429c3eb8a1",
+      "src/__init__.py": "88dba20f06ced9ab7d32b8e3736d93f377c2f6684c5b9caf72136d8a8a87c251",
+      "run_experiments.py": "f6cc15a7f276332d2c39df83e567b910fcbea28e61eef67ede07a993626e6d8c",
+      "scripts/build_manifest.py": "7fcc997d5a76037549829f46bd3ebbcf49c38502159087917441169b5ff4f9c6",
+      "scripts/run_queue.py": "e474c534856078952eedbd40c69c7555213e40893944d182e18cc9dafceb4319"
+    },
+    "data": {
+      "t10k-images-idx3-ubyte.gz": "346e55b948d973a97e58d2351dde16a484bd415d4595297633bb08f03db6a073",
+      "t10k-labels-idx1-ubyte.gz": "67da17c76eaffca5446c3361aaab5c3cd6d1c2608764d35dfb1850b086bf8dd5",
+      "train-images-idx3-ubyte.gz": "3aede38d61863908ad78613f6a32ed271626dd12800ba2636569512369268a84",
+      "train-labels-idx1-ubyte.gz": "a04f17134ac03560a47e3764e11b92fc97de4d1bfaf8ba1a3aa29af54cc90845"
+    },
+    "python": "3.12.3 | packaged by Anaconda, Inc. | (main, May  6 2024, 19:46:43) [GCC 11.2.0]",
+    "torch": "2.5.1+cu124",
+    "numpy": "2.1.3",
+    "scipy": "1.14.1",
+    "cuda": "12.4",
+    "gpu": "NVIDIA GeForce RTX 4090"
+  },
+  "source_sha256": {
+    "configs/midterm_reproduction.json": "7ee5c35286e67f5bbecb23818314d5e3567134d27e028dbb8dc2db2ef1f10b55",
+    "configs/final_experiments.json": "7e91ef8328e486e1324f1c12dbea1094854cf5a5f77fa98f65ce17662413432e",
+    "results/tuning.json": "36ee9699aa1e370f73e4554e30463ca047cd5c510f700264ef598aafb9a61469"
+  }
+}
