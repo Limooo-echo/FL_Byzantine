@@ -1,0 +1,6 @@
+# Tested on Python 3.10 with NumPy 1.26.4, SciPy 1.10.1,
+# PyTorch 2.2.2 and Matplotlib 3.10.6.
+numpy
+scipy
+torch
+matplotlib
