@@ -4,11 +4,11 @@ import torch
 from .aggregators import step_normalize
 
 
-def apply_attack(name, updates, local_steps, malicious_mask, step_norm, e_ref=5.0):
+def apply_attack(name, updates, local_steps, malicious_mask, step_norm, e_ref=5.0, *, norm_cap=None):
     """Return attacked raw uploads and the targeted honest row (or None).
 
     copy_norm selects the farthest honest vector in aggregator input space.
-    Its raw upload is (E_i/E_ref) u_target if normalization is enabled.
+    Its raw upload undoes the attacker's server-side scale, including a cap.
     copy_raw selects and copies in raw space, ignoring unequal local steps.
     """
     result = updates.clone()
@@ -27,14 +27,17 @@ def apply_attack(name, updates, local_steps, malicious_mask, step_norm, e_ref=5.
         raise ValueError("White-box copying requires an honest participant.")
     inputs = updates
     if name == "whitebox_copy_norm" and step_norm:
-        inputs = step_normalize(updates, local_steps, e_ref)
+        inputs = step_normalize(updates, local_steps, e_ref, cap=norm_cap)
     honest = inputs[honest_rows]
     farthest = (honest - honest.mean(dim=0)).square().sum(dim=1).argmax()
     target = int(honest_rows[farthest])
     malicious_rows = torch.where(mask)[0].tolist()
     if name == "whitebox_copy_norm" and step_norm:
         for row_idx in malicious_rows:
-            result[row_idx].copy_(inputs[target] * (float(local_steps[row_idx]) / e_ref))
+            inverse_scale = float(local_steps[row_idx]) / e_ref
+            if norm_cap is not None:
+                inverse_scale = max(inverse_scale, 1.0 / norm_cap)
+            result[row_idx].copy_(inputs[target] * inverse_scale)
     else:
         for row_idx in malicious_rows:
             result[row_idx].copy_(updates[target])

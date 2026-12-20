@@ -1,0 +1,145 @@
+"""Incremental verified download over OpenSSH. No credentials or data sent to other services."""
+import argparse
+import datetime as dt
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tarfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+INFO = ("status.json", "manifest.json", "checksums.json", "environment.json",
+        "benchmark_gpu.json", "summaries/benchmark_aggregation.csv", "logs/events.jsonl",
+        "logs/training.log", "logs/bench.log", "logs/data_md5.txt", "logs/gpu.csv",
+        "logs/legacy_replay.json",
+        "configs/tuning.json", "configs/midterm_reproduction.json", "configs/final_experiments.json")
+FINAL = {"finished", "deadline", "partial", "interrupted", "needs_review"}
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def ssh(args, command):
+    cmd = ["ssh", "-p", str(args.port), "-i", str(args.key), "-o", "BatchMode=yes",
+           "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
+           "-o", "UserKnownHostsFile=" + str(args.known_hosts), "-o", "ConnectTimeout=15",
+           "-o", "ServerAliveInterval=15", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
+           args.host, "cd " + shlex.quote(args.remote) + " && " + command]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+    if res.returncode:
+        raise RuntimeError(res.stderr.decode(errors="replace")[-800:])
+    return res.stdout
+
+
+def pull(args, names, hashes=None):
+    # Capture mutable log and status files in memory before adding them to the tar stream.
+    remote = ("import io,sys,tarfile,pathlib; t=tarfile.open(fileobj=sys.stdout.buffer,mode='w|gz');\n"
+              "for n in sys.argv[1:]:\n"
+              " p=pathlib.Path(n)\n"
+              " if not p.is_file(): continue\n"
+              " data=p.read_bytes(); i=tarfile.TarInfo(n); i.size=len(data); t.addfile(i,io.BytesIO(data))\n"
+              "t.close()")
+    buf = ssh(args, shlex.join([args.python, "-c", remote, *names]))
+    expected = set(names)
+    with tarfile.open(fileobj=io.BytesIO(buf), mode="r:gz") as tar:
+        for item in tar:
+            if not item.isfile() or item.name not in expected:
+                raise ValueError("Unexpected archive member")
+            expected.remove(item.name)
+            data = tar.extractfile(item).read()
+            if hashes and hashlib.sha256(data).hexdigest() != hashes[Path(item.name).stem]:
+                raise ValueError("Corrupt transfer: " + item.name)
+            save(args.root / item.name, data)
+    if hashes and expected:
+        raise ValueError(f"Missing remote results: {sorted(expected)}")
+
+
+def sync(args):
+    pull(args, INFO)
+    status = json.loads((args.root / "status.json").read_bytes())
+    hashes = json.loads((args.root / "checksums.json").read_bytes())
+    tasks = json.loads((args.root / "manifest.json").read_bytes())["tasks"]
+    known = {row["id"] for row in tasks}
+    missing = []
+    for ident, digest in hashes.items():
+        if ident not in known or not re.fullmatch("[a-f0-9]{24}", ident):
+            raise ValueError("Invalid experiment ID")
+        name = "raw_results/" + ident + ".json"
+        path = args.root / name
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            missing.append(name)
+    for i in range(0, len(missing), 48):
+        pull(args, missing[i:i+48], hashes)
+    if status["state"] == "finished" and (set(hashes) != known or len(hashes) != status["total"]):
+        raise ValueError("Final manifest/checksum mismatch, retrying after transition.")
+    counts = {}
+    for t in tasks:
+        if t["id"] in hashes:
+            counts[t["priority"]] = counts.get(t["priority"], 0) + 1
+    info = dict(at=dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                state=status["state"], verified=len(hashes), downloaded=len(missing),
+                by_priority=counts, total=len(tasks), failures=status["failures"])
+    save(args.root / "backup.json", json.dumps(info, indent=2).encode())
+    print(json.dumps(info), flush=True)
+    return status
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root", type=Path, required=True)
+    p.add_argument("--host", required=True)
+    p.add_argument("--port", type=int, required=True)
+    p.add_argument("--key", type=Path, required=True)
+    p.add_argument("--known-hosts", type=Path, required=True)
+    p.add_argument("--remote", default="/root/autodl-tmp/FL_Byzantine/archive")
+    p.add_argument("--python", default="/root/miniconda3/bin/python")
+    p.add_argument("--watch-until", type=dt.datetime.fromisoformat,
+                   help="ISO deadline including timezone. Without it, synchronize just once.")
+    p.add_argument("--interval", type=int, default=900)
+    p.add_argument("--analyze", action="store_true")
+    args = p.parse_args()
+    if args.watch_until and args.watch_until.tzinfo is None:
+        p.error("Timezone offset required")
+    next_sync, last_phase = 0, None
+    while True:
+        try:
+            # Check for priority boundaries more often than the 15-minute transfer interval.
+            status = json.loads(ssh(args, "cat status.json"))
+            phase = sorted(set(row["priority"] for row in status["active"]))
+            final = status["state"] in FINAL
+            stale = time.time() - dt.datetime.fromisoformat(status["updated"]).timestamp() > 300
+            if stale and not final:
+                print("No recent supervisor heartbeat. Check the server process.", flush=True)
+            last_poll = args.watch_until and time.time() + 60 >= args.watch_until.timestamp()
+            if final or last_poll or phase != last_phase or time.time() >= next_sync:
+                started = time.time()
+                status = sync(args)
+                last_phase = phase
+                next_sync = started + args.interval
+                if args.analyze and status["counts"]:
+                    for script in ("scripts/summarize_results.py", "analyze_selection.py", "plot_final.py"):
+                        subprocess.run([sys.executable, "-B", str(ROOT/script), "--root", str(args.root)],
+                                       cwd=ROOT, check=True, timeout=600)
+            if final or last_poll or not args.watch_until:
+                return
+        except Exception as exc:
+            print(dt.datetime.now().isoformat(), str(exc)[:900], flush=True)
+            if not args.watch_until:
+                raise
+            next_sync = 0
+        if time.time() >= args.watch_until.timestamp():
+            return
+        time.sleep(min(60, max(1, next_sync-time.time()) if next_sync else 60))
+
+
+if __name__ == "__main__":
+    main()

@@ -11,6 +11,12 @@ venv/
 
 # Local datasets and individual experiment runs
 /data/
+/archive/
+/experiments/
+/tests/test-output-*/
+**/raw_results/
+*.part
+*.log
 /results/tune/
 /results/stage*/*/*.json
 *.tmp

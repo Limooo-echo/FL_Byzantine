@@ -4,6 +4,11 @@ A small PyTorch simulator for Fashion-MNIST, 30 equal-size clients, a two-layer
 CNN without BatchNorm, and 100 communication rounds. All accuracy and recall
 values in per-run JSON are fractions; summary tables use percentages.
 
+**Final experiments.** See [the GPU queue and reproduction guide](FINAL_EXPERIMENTS.md)
+for capped normalization, random bucketing, centered clipping, client momentum,
+selection traces, the independent seed cohort and the complete experiment matrix.
+The checked-in `results/` tables are the original midterm summaries.
+
 ## Files and proposal mapping
 
 - `src/model.py`: the specified CNN and flat parameter helpers.
@@ -35,13 +40,17 @@ They exercise full 54,000-index partition capacities without loading images.
 The two-round integration test uses a small linear model so numerical and
 pairing checks stay fast; a separate test checks the actual CNN architecture.
 
-## Run experiments
+## Reproduce the three midterm stages
+
+Use a fresh output directory with the saved validation choices. The commands
+below give the original 108, 144 and 120 stage entries before cross-stage reuse.
 
 ```bash
-python run_experiments.py --stage tune --device cuda --resume
-python run_experiments.py --stage stage1 --device cuda --resume
-python run_experiments.py --stage stage2 --device cuda --resume
-python run_experiments.py --stage stage3_preview --device cuda --resume
+mkdir -p experiments/midterm
+cp results/tuning.json experiments/midterm/
+python run_experiments.py --stage stage1 --results-dir experiments/midterm --device cuda --resume
+python run_experiments.py --stage stage2 --results-dir experiments/midterm --eta-s-scales 0.5 2 --device cuda --resume
+python run_experiments.py --stage stage3_preview --results-dir experiments/midterm --device cuda --resume
 ```
 
 Use `--device cpu` when needed. Data download happens only on an actual run.
@@ -49,19 +58,16 @@ Examples are preloaded on the chosen device, and local batches use direct
 tensor indexing. Full experiments and exact gradient checkpoints are costly;
 the commands above intentionally run the complete project, not smoke tests.
 
-Tuning searches `eta_l={0.01,0.05}` and `eta_s={0.5,1,2}` for every aggregator,
-over all three homogeneous partitions and both normalized/unnormalized
-heterogeneous alpha=0.1 contexts. All candidates use seeds 42,43,44 and the
-same number of rounds. Selection uses only mean final **validation** accuracy.
-The saved trials include the eta_s sensitivity under heterogeneous normalized
-steps. Test accuracy is logged for reporting, never used to choose rates.
-This default tuning grid contains 360 runs. Customize it with `--eta-l-grid`,
-`--eta-s-grid`, `--seeds`, and `--num-rounds`.
+The original 120 validation runs used seed 42, 20 contexts and the Cartesian
+product of `--eta-l-grid 0.01 0.05 0.1` and `--eta-s-grid 0.5 1`. To repeat
+that search, run `--stage tune --seeds 42` with both grid options in a separate
+results directory. Generic CLI defaults select a different, 360-run grid.
+Test accuracy is logged for reporting. Selection uses final validation accuracy.
 
 - Stage 1: 108 runs, three partitions × f=0/3/6 × four aggregators × three seeds.
-- Stage 2: 96 primary runs, plus 144 eta_s sensitivity runs. Sensitivity uses
-  0.5,1,2 times each selected server rate under step normalization, in both
-  system modes and both clean/attack conditions (`--eta-s-scales` overrides).
+- Stage 2: 96 primary runs and 48 sensitivity runs. The 0.5× and 2× multipliers
+  apply to normalized heterogeneous clients for both clean and attacked runs.
+  The primary group supplies the 1× result.
 - Stage 3 preview: 120 runs. Both normalization settings are tested for dropout
   (27 participants) and for normalized-space versus raw-space copying, with
   clean reference runs for every condition.

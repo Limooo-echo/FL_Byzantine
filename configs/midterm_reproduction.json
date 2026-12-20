@@ -1,0 +1,12 @@
+{
+  "tuning_file": "results/tuning.json",
+  "seeds": [42, 43, 44],
+  "stages": ["stage1", "stage2", "stage3_preview"],
+  "eta_s_scales": [0.5, 2.0],
+  "num_clients": 30,
+  "byzantine_bound": 6,
+  "num_rounds": 100,
+  "batch_size": 64,
+  "zeta_eval_every": 10,
+  "e_ref": 5.0
+}
