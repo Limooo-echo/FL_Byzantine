@@ -1,0 +1,31 @@
+{
+  "base": {
+    "states": {
+      "complete": 806,
+      "diverged": 65
+    },
+    "verified": 871,
+    "manifest_sha256": "2c659258591a16b4c726bc705bcae17f37de87010cb34234773d9de7e51b2b08",
+    "checksums_sha256": "1b96adc866d8ce176a59e309e896a92dedc9ad420119772bb678fc81b374bbb3",
+    "source_sha256": "41fb06f73e48ba754f9142054cd131c0f027f20dff0fb60eeb5a4fc1feeb9a86"
+  },
+  "additional": {
+    "states": {
+      "complete": 236
+    },
+    "verified": 236,
+    "manifest_sha256": "dd22131681b950873bec901e01d52f4b71b97c7090f90b1c9208aa9396817e18",
+    "checksums_sha256": "93519ef0f634a4ed78742c99107eb8e466b6606f3a35cd5cd2ad5d1851729206",
+    "source_sha256": "8251cf9fd388e28459cb29924af512bbced8208ad148fb397c40a3a1d881fbff"
+  },
+  "strong_attacks": {
+    "states": {
+      "diverged": 8,
+      "complete": 252
+    },
+    "verified": 260,
+    "manifest_sha256": "11cd79ebf774bb928f2df52478bd14439bd5271c4f43248946db4287d3d330dd",
+    "checksums_sha256": "92aba227387dfc1b6d0d9203a5bd7fa2a192fee522c1a174054abca3344e2857",
+    "source_sha256": "b393f132db73f7929749800e16d00fb9ba87a9e2be2d1ad2a7dd43e9222704b8"
+  }
+}

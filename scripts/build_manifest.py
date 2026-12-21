@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from run_experiments import PARTITIONS, ExperimentConfig, save_json, stage_configs, tuning_key
+from scripts.legacy.midterm import PARTITIONS, ExperimentConfig, save_json, stage_configs, tuning_key
 
 
 CLEAN_SIGN = ("none", "sign_flip")

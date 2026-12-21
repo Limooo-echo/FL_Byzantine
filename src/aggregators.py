@@ -2,25 +2,19 @@
 
 import math
 import time
+
 import torch
+
+# Keep the historical import paths used by benchmarks and archived scripts.
+from .preprocessing import BUCKET_AGGREGATORS, bucket_means, step_normalize
+
+
+AGGREGATORS = ("mean", "median", "krum", "bulyan", "norm_clipping", "centered_clipping")
 
 
 # Median of the 3,000 standard-normalized uploads in the seed-42 clean Mean run.
 # This radius stays fixed across rounds, seeds and attacks.
 NORM_CLIP_REFERENCE = 0.3332323431968689
-
-
-def step_normalize(updates, local_steps, e_ref=5.0, cap=None):
-    """Scale submitted deltas by E_ref / E_i, optionally capping the factor."""
-    steps = torch.as_tensor(local_steps, dtype=updates.dtype, device=updates.device)
-    if steps.shape != (len(updates),) or torch.any(steps <= 0) or e_ref <= 0:
-        raise ValueError("Need one positive step count per update and positive E_ref.")
-    factors = e_ref / steps[:, None]
-    if cap is not None:
-        if not math.isfinite(cap) or cap <= 0:
-            raise ValueError("Normalization cap must be finite and positive.")
-        factors = factors.clamp_max(cap)
-    return updates * factors
 
 
 def agg_mean(U):
@@ -136,18 +130,6 @@ def agg_centered_clipping(U, center=None, iterations=3, radius_scale=1.0, *, dia
     return v
 
 
-def bucket_means(U, order, size):
-    """Partition a supplied random permutation; a final short bucket uses its own size."""
-    if not isinstance(size, int) or size <= 0 or sorted(order) != list(range(len(U))):
-        raise ValueError("Need a positive bucket size and a permutation of the input rows.")
-    shuffled = U[order]
-    n = len(U) - len(U) % size
-    means = shuffled[:n].reshape(n // size, size, U.size(1)).mean(dim=1)
-    if n < len(U):
-        means = torch.cat((means, shuffled[n:].mean(dim=0, keepdim=True)))
-    return means
-
-
 def aggregate(name, U, b, *, diagnostics=None, bucket_order=None, bucket_size=1,
               center=None, clip_iterations=3, clip_radius_scale=1.0):
     """Return (aggregate, elapsed ms). Optional diagnostics use local input rows.
@@ -161,7 +143,7 @@ def aggregate(name, U, b, *, diagnostics=None, bucket_order=None, bucket_size=1,
         torch.cuda.synchronize(U.device)
     start = time.perf_counter()
     if bucket_size != 1:
-        if name not in {"median", "krum"} or bucket_order is None:
+        if name not in BUCKET_AGGREGATORS or bucket_order is None:
             raise ValueError("Provide a bucket permutation for bucketed median or Krum.")
         U = bucket_means(U, bucket_order, bucket_size)
         if name == "median" and len(U) <= 2 * b:

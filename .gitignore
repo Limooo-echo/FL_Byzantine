@@ -1,25 +1,80 @@
-# Python and local environments
+# Python environments, test artifacts and caches
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.mplconfig/
 .ipynb_checkpoints/
 .venv/
 venv/
+.conda/
+/tests/test-output-*/
+
+# Credentials and machine-specific settings
 .env
 .env.*
 !.env.example
+.ssh/
+*known_hosts*
+id_rsa*
+id_ed25519*
+*.pem
+*.key
+*.ppk
+*.p12
+*.local.json
+credentials.json
+secrets.json
 
-# Local datasets and individual experiment runs
+# Datasets, raw trials and server snapshots stay local
 /data/
+/datasets/
 /archive/
+/archive_*/
+/deployed/
+/FL_Byzantine_Offline*/
+/FL_Byzantine_Experiment_Archive/
+/FL_Byzantine_Offline*.zip*
 /experiments/
-/tests/test-output-*/
-**/raw_results/
+raw_results/
+logs/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.gz
+*.zip
 *.part
 *.log
-/results/tune/
-/results/stage*/*/*.json
 *.tmp
+
+# Keep the fixtures used by the manifest builder and regression tests.
+/results/*
+!/results/tuning.json
+!/results/stage*/
+/results/stage*/*
+!/results/stage*/summary.json
+
+# Only the report, its inline PNGs and the published tables belong in Git.
+!/results/final/
+/results/final/*
+!/results/final/README.md
+!/results/final/figures/
+/results/final/figures/*
+!/results/final/figures/0[1-6]_*.png
+!/results/final/tables/
+/results/final/tables/*
+!/results/final/tables/*.csv
+!/results/final/tables/sources.json
+!/results/final/strong_attacks/
+/results/final/strong_attacks/*
+!/results/final/strong_attacks/*.csv
+!/results/final/strong_attacks/overview.md
+!/results/final/provenance/
+/results/final/provenance/*
+!/results/final/provenance/strong_attacks.json
 
 # Editor and OS files
 .idea/

@@ -10,8 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from run_experiments import ExperimentConfig, save_json
-from scripts.build_manifest import config_id
+from src.config import ExperimentConfig
+from scripts.report_helpers import write_json as save_json
+from scripts.build_manifest import _defense, config_id
 from scripts.run_queue import source_info
 
 
@@ -32,29 +33,8 @@ EXPLORATORY_SEEDS = (42, 43, 44)
 VALIDATION_SEEDS = tuple(range(45, 55))
 
 
-def method_kwargs(method):
-    mode = "capped" if method == "krum_capped" else "standard"
-    agg_map = {
-        "krum_standard": "krum",
-        "krum_capped": "krum",
-        "bucket_median": "median",
-        "bucket_krum": "krum",
-        "momentum_krum": "krum",
-    }
-    return dict(
-        aggregator=agg_map.get(method, method),
-        norm_mode=mode,
-        step_norm=True,
-        norm_cap=2.5,
-        bucket_size=2 if method.startswith("bucket_") else 1,
-        momentum_beta=0.9 if method == "momentum_krum" else 0.0,
-        clip_iterations=3,
-        clip_radius_scale=1.0,
-        record_diagnostics=True,
-    )
-
-
 def build(device="cuda", data_dir="data"):
+    params = json.loads((ROOT / "configs/final_experiments.json").read_bytes())
     base = ExperimentConfig(
         device=device, data_dir=data_dir,
         partition_type="dirichlet", alpha=0.1,
@@ -64,6 +44,7 @@ def build(device="cuda", data_dir="data"):
         e_ref=5.0, zeta_eval_every=10,
     )
     common = asdict(base)
+    defenses = {method: _defense(method, params) for method in METHODS}
     tasks = []
     seen = set()
     for priority, stage, seeds in (
@@ -72,8 +53,8 @@ def build(device="cuda", data_dir="data"):
     ):
         for seed in seeds:
             for attack in STRONG_ATTACKS:
-                for method in METHODS:
-                    cfg = {**common, **method_kwargs(method), "seed": seed, "attack": attack}
+                for method, defense in defenses.items():
+                    cfg = {**common, **defense, "seed": seed, "attack": attack}
                     # Validate config upfront
                     ExperimentConfig(**cfg)
                     ident = config_id(cfg)
@@ -103,7 +84,10 @@ def main():
     a = p.parse_args()
     manifest = build(device=a.device, data_dir=a.data_dir)
     a.root.mkdir(parents=True, exist_ok=True)
-    save_json(a.root / "manifest.json", manifest)
+    out = a.root / "manifest.json"
+    if out.exists() and json.loads(out.read_bytes()) != manifest:
+        raise ValueError("Existing manifest differs. Choose a new output directory.")
+    save_json(out, manifest)
     print({k: v for k, v in manifest.items() if k != "tasks"})
 
 

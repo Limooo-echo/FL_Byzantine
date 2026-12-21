@@ -14,9 +14,8 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from run_experiments import save_json
 from scripts.build_manifest import ATTACKS, STANDARD, config_id
-from scripts.report_helpers import read_json, root_arg
+from scripts.report_helpers import read_json, root_arg, write_json as save_json
 from src.aggregators import NORM_CLIP_REFERENCE
 
 

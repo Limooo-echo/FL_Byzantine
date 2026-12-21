@@ -9,11 +9,11 @@ import numpy as np
 from torch import nn
 import torch
 
-from analyze_selection import analyze, profile
+from scripts.legacy.analyze_selection import analyze, profile
 from scripts.build_manifest import build_manifest
 from scripts.report_helpers import archive_tasks, write_json
-from scripts.summarize_results import measure, match_refs, pair_effects, summarize
-from scripts.whitebox import comparison_row, comparisons
+from scripts.legacy.summarize_results import measure, match_refs, pair_effects, summarize
+from scripts.legacy.whitebox import comparison_row, comparisons
 from src.fl_trainer import ExperimentConfig, make_schedule, run_experiment
 
 

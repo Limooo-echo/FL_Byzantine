@@ -36,7 +36,7 @@ def now():
 
 
 def source_info():
-    files = [*ROOT.glob("src/*.py"), ROOT / "run_experiments.py",
+    files = [*ROOT.glob("src/*.py"), ROOT / "run_experiments.py", ROOT / "scripts/legacy/midterm.py",
              ROOT / "scripts/build_manifest.py", Path(__file__).resolve()]
     hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
     return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(), hashes

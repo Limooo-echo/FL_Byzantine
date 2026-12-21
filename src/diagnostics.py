@@ -4,7 +4,8 @@ import math
 
 import torch
 
-from .aggregators import agg_krum, bucket_means, step_normalize
+from .aggregators import agg_krum
+from .preprocessing import NORMALIZATIONS, bucket_means, normalize
 
 
 def _finite(values):
@@ -24,12 +25,11 @@ def _counterfactual(config, attacked, steps, active, actual):
     """Change only scaling on the current trajectory. Never feed alternate winners back."""
     choices = {}
     identical_scales = all(e == config.e_ref for e in steps) and config.norm_cap >= 1
-    for mode in ("raw", "standard", "capped"):
+    for mode in NORMALIZATIONS:
         if config.normalization == mode or identical_scales:
             choices[mode] = actual
             continue
-        cap = config.norm_cap if mode == "capped" else None
-        u = attacked if mode == "raw" else step_normalize(attacked, steps, config.e_ref, cap=cap)
+        u = normalize(attacked, steps, mode, config.e_ref, config.norm_cap)
         trace = {}
         agg_krum(u, config.byzantine_bound, diagnostics=trace)
         choices[mode] = active[trace["selected_rows"][0]]
@@ -37,12 +37,13 @@ def _counterfactual(config, attacked, steps, active, actual):
 
 
 @torch.no_grad()
-def round_diagnostics(config, trace, active, steps, malicious, raw, uploads, attacked,
-                      inputs, mask, agg_vec, dispersion, bucket_order, target):
+def round_diagnostics(config, result, active, steps, malicious, raw, uploads, attacked,
+                      mask, dispersion, target):
     """Map temporary row indices to global IDs. Per-row arrays follow active_ids."""
+    trace, inputs, bucket_order = result.trace, result.inputs, result.bucket_order
     out = dict(coordinate_dim=inputs.size(1), raw_norms=_finite(raw.norm(dim=1).tolist()),
                input_norms=_finite(inputs.norm(dim=1).tolist()), honest_input_dispersion=dispersion)
-    out.update(_geometry(agg_vec, inputs[~mask].mean(dim=0)))
+    out.update(_geometry(result.update, inputs[~mask].mean(dim=0)))
     if config.momentum_beta:
         out["smoothed_norms"] = _finite(uploads.norm(dim=1).tolist())
     if target is not None:

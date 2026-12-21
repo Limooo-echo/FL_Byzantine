@@ -23,13 +23,20 @@ def verify(root, require_complete=False, source=None):
                 raise ValueError("Source differs from deployment: " + name)
     for name, h in env["data"].items():
         data_dir = root / "data"
-        if root.name == "additional" and not data_dir.exists():
+        if root.name in {"additional", "strong_attacks"} and not data_dir.exists():
             data_dir = root.parent / "data"
         if digest(data_dir / name) != h:
             raise ValueError("Dataset checksum mismatch: " + name)
     extra = {p.stem for p in (root / "raw_results").glob("*.json")} - set(checks)
     if extra:
         raise ValueError(f"{len(extra)} local runs have no registered checksum")
+    calibration = manifest.get("calibration")
+    if calibration is None and root.name == "strong_attacks":
+        # This deployment reused the previous frozen radius without duplicating
+        # its calibration block. Every recorded radius is checked against it.
+        supplement = root.parent / "additional" / "manifest.json"
+        calibration = (json.loads(supplement.read_bytes())["calibration"] if supplement.is_file()
+                       else {"radius": 0.3332323431968689})
     reference, counts, cohorts = {}, Counter(), Counter()
     for ident, h in checks.items():
         t = expected[ident]
@@ -73,7 +80,9 @@ def verify(root, require_complete=False, source=None):
                 if "counterfactual_krum" in d:
                     check(d["counterfactual_krum"][c["norm_mode"]] == d["selected_ids"][0], "shadow selection")
             if c["aggregator"] == "norm_clipping":
-                radius = manifest["calibration"]["radius"] * c["clip_radius_scale"]
+                if not calibration:
+                    raise ValueError("Missing clipping calibration")
+                radius = calibration["radius"] * c["clip_radius_scale"]
                 check(d["clip_radius"] == radius and len(d["norm_clip_factors"]) == len(a), "norm radius")
                 for norm,factor in zip(d["input_norms"], d["norm_clip_factors"]):
                     check(norm is not None and abs(factor-1/max(1,norm/radius)) < 1e-5,"norm factor")

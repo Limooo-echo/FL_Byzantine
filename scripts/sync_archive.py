@@ -15,7 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 INFO = ("status.json", "manifest.json", "checksums.json", "environment.json",
         "benchmark_gpu.json", "summaries/benchmark_aggregation.csv", "logs/events.jsonl",
-        "logs/training.log", "logs/bench.log", "logs/data_md5.txt", "logs/gpu.csv",
+        "logs/training.log", "logs/strong_run.log", "logs/bench.log", "logs/data_md5.txt", "logs/gpu.csv",
         "logs/legacy_replay.json",
         "configs/tuning.json", "configs/midterm_reproduction.json", "configs/final_experiments.json")
 FINAL = {"finished", "deadline", "partial", "interrupted", "needs_review"}
@@ -100,8 +100,8 @@ def main():
     p.add_argument("--port", type=int, required=True)
     p.add_argument("--key", type=Path, required=True)
     p.add_argument("--known-hosts", type=Path, required=True)
-    p.add_argument("--remote", default="/root/autodl-tmp/FL_Byzantine/archive")
-    p.add_argument("--python", default="/root/miniconda3/bin/python")
+    p.add_argument("--remote", required=True, help="Remote batch directory containing manifest.json")
+    p.add_argument("--python", default="python3", help="Python executable on the remote host")
     p.add_argument("--watch-until", type=dt.datetime.fromisoformat,
                    help="ISO deadline including timezone. Without it, synchronize just once.")
     p.add_argument("--interval", type=int, default=900)
@@ -145,11 +145,15 @@ def main():
                 status = sync(args)
                 last_phase = phase
                 next_sync = started + args.interval
-                if args.analyze and status["counts"]:
-                    for script in ("scripts/summarize_results.py", "analyze_selection.py",
-                                   "scripts/compare_midterm.py", "plot_final.py"):
-                        subprocess.run([sys.executable, "-B", str(ROOT/script), "--root", str(args.analysis_root or args.root)],
+                if args.analyze and final:
+                    source = (args.analysis_root or args.root).resolve()
+                    if all((source / sub / "status.json").is_file() and
+                           json.loads((source / sub / "status.json").read_bytes())["state"] == "finished"
+                           for sub in ("", "additional", "strong_attacks")):
+                        subprocess.run([sys.executable, "-B", "-m", "reporting", "--root", str(source)],
                                        cwd=ROOT, check=True, timeout=600)
+                    else:
+                        print("Report deferred until all three archives are complete.", flush=True)
             if final or last_poll or not args.watch_until:
                 return
         except Exception as exc:

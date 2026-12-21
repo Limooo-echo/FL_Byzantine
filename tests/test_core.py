@@ -15,7 +15,7 @@ from src.data import partition_dirichlet, partition_iid, stratified_split, summa
 from src.fl_trainer import ExperimentConfig, make_schedule, run_experiment
 from src.metrics import compute_aggregation_error, compute_gradient_heterogeneity, evaluate_model
 from src.model import TwoLayerCNN, get_flat_params, set_flat_params
-from run_experiments import run_cached, stage_configs, summarize
+from scripts.legacy.midterm import run_cached, stage_configs, summarize
 
 # Small tensor kernels are much faster with one thread on development laptops.
 torch.set_num_threads(1)
@@ -205,11 +205,11 @@ class IntegrationTests(unittest.TestCase):
         try:
             config = ExperimentConfig(num_rounds=2)
             fake = dict(config=config.__dict__, history=[])
-            with patch("run_experiments.load_fashion_mnist", return_value={}), \
-                    patch("run_experiments.run_experiment", return_value=fake) as runner:
+            with patch("scripts.legacy.midterm.load_fashion_mnist", return_value={}), \
+                    patch("scripts.legacy.midterm.run_experiment", return_value=fake) as runner:
                 run_cached(config, directory, False, {})
                 self.assertEqual(runner.call_count, 1)
-            with patch("run_experiments.load_fashion_mnist", side_effect=AssertionError("Must skip")):
+            with patch("scripts.legacy.midterm.load_fashion_mnist", side_effect=AssertionError("Must skip")):
                 self.assertEqual(run_cached(config, directory, True, {}), fake)
         finally:
             for path in directory.iterdir():

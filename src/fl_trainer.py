@@ -4,7 +4,7 @@ import copy
 import hashlib
 import os
 import random
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
@@ -12,90 +12,13 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from .aggregators import aggregate, step_normalize
 from .attacks import apply_attack
+from .config import ExperimentConfig, derived_seed
 from .data import load_fashion_mnist, partition_dirichlet, partition_iid, summarize_partition
 from .diagnostics import round_diagnostics
 from .metrics import compute_aggregation_error, compute_gradient_heterogeneity, evaluate_model
 from .model import TwoLayerCNN, get_flat_params, set_flat_params
-
-
-@dataclass
-class ExperimentConfig:
-    data_dir: str = "data"
-    partition_type: str = "iid"
-    alpha: float = 0.5
-    system_mode: str = "homo"
-    step_norm: bool = False
-    dropout_k: int = 0
-    attack: str = "none"
-    num_malicious: int = 0
-    byzantine_bound: int = 6
-    aggregator: str = "mean"
-    num_clients: int = 30
-    num_rounds: int = 100
-    batch_size: int = 64
-    eta_l: float = 0.01
-    eta_s: float = 1.0
-    e_ref: float = 5.0
-    seed: int = 42
-    zeta_eval_every: int = 10
-    device: str = "cpu"
-    # None keeps legacy dataclasses.replace(..., step_norm=True) working.
-    norm_mode: str | None = None
-    norm_cap: float = 2.5
-    bucket_size: int = 1
-    momentum_beta: float = 0.0
-    clip_iterations: int = 3
-    clip_radius_scale: float = 1.0
-    record_diagnostics: bool = False
-
-    @property
-    def normalization(self):
-        return self.norm_mode or ("standard" if self.step_norm else "raw")
-
-    def __post_init__(self):
-        choices = {"partition_type": {"iid", "dirichlet"}, "system_mode": {"homo", "hetero"},
-                   "attack": {"none", "sign_flip", "whitebox_copy_norm", "whitebox_copy_raw", "alie", "min_max"},
-                   "aggregator": {"mean", "median", "krum", "bulyan", "centered_clipping", "norm_clipping"},
-                   "norm_mode": {None, "raw", "standard", "capped"}}
-        for name, allowed in choices.items():
-            if getattr(self, name) not in allowed:
-                raise ValueError(f"Invalid {name}: {getattr(self, name)}")
-        if self.norm_mode is not None:
-            self.step_norm = self.norm_mode != "raw"
-        if self.bucket_size not in (1, 2) or not isinstance(self.bucket_size, int):
-            raise ValueError("Only singleton inputs and two-client buckets are supported.")
-        if self.bucket_size > 1 and self.aggregator not in {"krum", "median"}:
-            raise ValueError("Bucketing requires Krum or Median.")
-        if not 0 <= self.momentum_beta < 1:
-            raise ValueError("Expected momentum_beta in [0, 1).")
-        if not isinstance(self.clip_iterations, int) or self.clip_iterations < 1:
-            raise ValueError("Expected a positive number of clipping iterations.")
-        if not all(np.isfinite(x) and x > 0 for x in (self.norm_cap, self.clip_radius_scale)):
-            raise ValueError("Expected positive, finite norm cap and clipping scale.")
-        if min(self.num_clients, self.num_rounds, self.batch_size, self.zeta_eval_every) <= 0:
-            raise ValueError("Counts and checkpoint interval must be positive.")
-        if not 0 <= self.num_malicious <= self.byzantine_bound < self.num_clients:
-            raise ValueError("Require 0 <= f <= b < N.")
-        if not 0 <= self.dropout_k < self.num_clients - self.num_malicious:
-            raise ValueError("Dropout must leave at least one honest participant.")
-        if min(self.eta_l, self.eta_s, self.e_ref, self.alpha) <= 0:
-            raise ValueError("Learning rates, reference steps and alpha must be positive.")
-        if self.system_mode == "hetero" and self.num_clients % 3:
-            raise ValueError("Heterogeneous steps require N divisible by 3.")
-        m = (self.num_clients - self.dropout_k + self.bucket_size - 1) // self.bucket_size
-        if self.bucket_size > 1 and self.aggregator == "median" and m <= 2 * self.byzantine_bound:
-            raise ValueError("Too few buckets for Median.")
-        if self.aggregator == "krum" and m <= 2 * self.byzantine_bound + 2:
-            raise ValueError("Too few participants for Krum.")
-        if self.aggregator == "bulyan" and m < 4 * self.byzantine_bound + 3:
-            raise ValueError("Too few participants for Bulyan.")
-
-
-def derived_seed(seed, stream, *indices):
-    """Stable seed derivation; never use Python's randomized hash()."""
-    return int(np.random.SeedSequence([seed, stream, *indices]).generate_state(1)[0])
+from .server import Server
 
 
 def seed_everything(seed):
@@ -198,7 +121,8 @@ def run_experiment(config, data=None, model_factory=TwoLayerCNN):
     history, cumulative = [], 0
     diverged, diverged_round = False, None
     cap = config.norm_cap if config.normalization == "capped" else None
-    memory, center = {}, None
+    server = Server(config)
+    memory = {}  # Client-side momentum state for historical experiments.
     val = evaluate_model(model, data["val_x"], data["val_y"])
     test = evaluate_model(model, data["test_x"], data["test_y"])
     for round_index, active in enumerate(schedule["participants"], start=1):
@@ -218,35 +142,19 @@ def run_experiment(config, data=None, model_factory=TwoLayerCNN):
         uploads = momentum_uploads(raw, active, config.momentum_beta, memory)
         attacked, target = apply_attack(config.attack, uploads, steps, mask, config.step_norm,
                                         config.e_ref, norm_cap=cap)
-        inputs = step_normalize(attacked, steps, config.e_ref, cap=cap) if config.step_norm else attacked
-        bucket_order = None
-        if config.bucket_size > 1:
-            rng = np.random.default_rng(derived_seed(config.seed, 8, round_index))
-            bucket_order = rng.permutation(len(active)).tolist()
-        trace = {} if config.record_diagnostics else None
-        elapsed = None
-        if not torch.isfinite(inputs).all():
+
+        result = server.step(global_vector, attacked, steps, round_index)
+        if result.parameters is None:
             diverged, diverged_round = True, round_index
         else:
-            agg_vec, elapsed = aggregate(config.aggregator, inputs, config.byzantine_bound,
-                                         diagnostics=trace, bucket_order=bucket_order,
-                                         bucket_size=config.bucket_size, center=center,
-                                         clip_iterations=config.clip_iterations,
-                                         clip_radius_scale=config.clip_radius_scale)
-            if config.aggregator == "centered_clipping":
-                center = agg_vec
-            next_vector = global_vector + config.eta_s * agg_vec
-            if not torch.isfinite(next_vector).all():
-                diverged, diverged_round = True, round_index
-        if not diverged:
-            error, dispersion = compute_aggregation_error(agg_vec, inputs[~mask])
-            set_flat_params(model, next_vector)
+            error, dispersion = compute_aggregation_error(result.update, result.inputs[~mask])
+            set_flat_params(model, result.parameters)
             val = evaluate_model(model, data["val_x"], data["val_y"])
             test = evaluate_model(model, data["test_x"], data["test_y"])
             if not all(np.isfinite(x) for x in (losses, error, dispersion, val["loss"], test["loss"])):
                 diverged, diverged_round = True, round_index
         cumulative += samples
-        row = dict(round=round_index, cum_samples=cumulative, agg_time_ms=elapsed,
+        row = dict(round=round_index, cum_samples=cumulative, agg_time_ms=result.elapsed_ms,
                    active_malicious_frac=float(mask.float().mean()), num_participants=len(active),
                    attack_target_client=None if target is None else active[target], diverged=diverged)
         if config.record_diagnostics:
@@ -265,8 +173,7 @@ def run_experiment(config, data=None, model_factory=TwoLayerCNN):
         if config.record_diagnostics:
             row.update(per_class_recall=test["per_class_recall"], macro_f1=test["macro_f1"])
             row["diagnostics"].update(round_diagnostics(
-                config, trace, active, steps, malicious, raw, uploads, attacked, inputs, mask,
-                agg_vec, dispersion, bucket_order, target))
+                config, result, active, steps, malicious, raw, uploads, attacked, mask, dispersion, target))
         if round_index == 1 or round_index % config.zeta_eval_every == 0 or round_index == config.num_rounds:
             z = compute_gradient_heterogeneity(model, x, y, clients, honest_ids)
             row["zeta2"] = z if np.isfinite(z) else None

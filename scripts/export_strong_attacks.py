@@ -1,4 +1,4 @@
-"""Generate paired 95% t-CI table and publication-grade comparison figure for ALIE & Min-Max."""
+"""Export the full ALIE and Min-Max supplement. The shared figures live in reporting."""
 import argparse
 import csv
 import json
@@ -6,30 +6,12 @@ import math
 from pathlib import Path
 import statistics
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
 from scipy import stats
 
 
 REPO = Path(__file__).resolve().parents[1]
 OUT_STRONG = REPO / "results/final/strong_attacks"
 OUT_PROV = REPO / "results/final/provenance"
-OUT_FIG = REPO / "results/final/figures"
-
-METHOD_ORDER = [
-    ("centered_clipping", "Centered\nClipping"),
-    ("norm_clipping", "Norm\nClipping"),
-    ("bulyan", "Bulyan"),
-    ("median", "Median"),
-    ("bucket_krum", "Bucket-\nKrum"),
-    ("bucket_median", "Bucket-\nMedian"),
-    ("krum_capped", "Krum\n(Capped)"),
-    ("krum_standard", "Krum\n(Std)"),
-    ("momentum_krum", "Momentum-\nKrum"),
-    ("mean", "Mean"),
-]
 
 
 def load_csv(path):
@@ -97,77 +79,6 @@ def build_paired_effects(strong_runs):
         w.writerows(out_rows)
 
 
-def plot_figure(strong_summary):
-    base_summary = load_csv(REPO / "results/final/summaries/summary.csv")
-    # Extract 10-seed validation accuracy mean & std
-    grid = {}
-    for r in base_summary:
-        if r.get("cohort") == "validation":
-            grid[(r["method"], r["attack"])] = (float(r["Acc_attack"]), float(r["Acc_attack_std"]), int(r["n_diverged"]))
-    for r in strong_summary:
-        if r.get("cohort") == "validation":
-            grid[(r["method"], r["attack"])] = (float(r["Acc"]), float(r["Acc_std"]), int(r["diverged"]))
-
-    attacks = [
-        ("none", "Clean (f=0)", "#6B7280"),
-        ("sign_flip", "Sign Flip (-5x)", "#3B82F6"),
-        ("whitebox_copy_norm", "Copy-Norm", "#10B981"),
-        ("alie", "ALIE (z=1.5)", "#F59E0B"),
-        ("min_max", "Min-Max (NDSS'21)", "#DC2626"),
-    ]
-
-    plt.rcParams.update({
-        "font.family": "DejaVu Sans",
-        "font.size": 10,
-        "axes.titlesize": 11.5,
-        "axes.labelsize": 10.5,
-        "xtick.labelsize": 9.2,
-        "ytick.labelsize": 9.5,
-        "legend.fontsize": 9.2,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "pdf.fonttype": 42,
-        "ps.fonttype": 42,
-    })
-
-    fig, ax = plt.subplots(figsize=(11.2, 4.6))
-    x = np.arange(len(METHOD_ORDER))
-    n_atk = len(attacks)
-    width = 0.155
-    for j, (atk, label, color) in enumerate(attacks):
-        means, stds, divs, positions = [], [], [], []
-        for i, (m, _) in enumerate(METHOD_ORDER):
-            if (m, atk) in grid:
-                mu, sd, dv = grid[(m, atk)]
-                positions.append(x[i] + (j - (n_atk - 1) / 2) * width)
-                means.append(mu)
-                stds.append(sd)
-                divs.append(dv)
-        bars = ax.bar(positions, means, width, yerr=stds, capsize=2.2,
-                      color=color, edgecolor="white", linewidth=0.5,
-                      error_kw=dict(ecolor="#374151", lw=0.9), label=label)
-        for pos, mu, sd, dv in zip(positions, means, stds, divs):
-            if dv > 0:
-                ax.text(pos, mu + sd + 1.8, f"D:{dv}", ha="center", va="bottom",
-                        fontsize=7.2, color="#991B1B", fontweight="bold")
-
-    ax.axhline(10.0, color="#9CA3AF", linestyle=":", linewidth=1.0, zorder=0)
-    ax.set_xticks(x)
-    ax.set_xticklabels([lbl for _, lbl in METHOD_ORDER])
-    ax.set_ylabel("Test Accuracy (%)")
-    ax.set_ylim(0, 96)
-    ax.set_title("10-Seed Independent Validation (Seeds 45-54, Dir(0.1), Hetero E in {1,5,9}, f=6)", pad=28)
-    ax.grid(axis="y", color="#E5E7EB", linewidth=0.7)
-    ax.set_axisbelow(True)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.12), ncol=5, frameon=False)
-    fig.tight_layout()
-    OUT_FIG.mkdir(parents=True, exist_ok=True)
-    for ext in ("pdf", "png"):
-        fig.savefig(OUT_FIG / f"fig15_strong_attacks.{ext}", dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    print("Saved fig15_strong_attacks.pdf and .png")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strong-root", type=Path, required=True,
@@ -179,10 +90,8 @@ def main():
         src = strong_src / "summaries" / fname
         (OUT_STRONG / fname).write_bytes(src.read_bytes())
     strong_runs = load_csv(OUT_STRONG / "runs.csv")
-    strong_summary = load_csv(OUT_STRONG / "summary.csv")
     build_provenance(strong_src)
     build_paired_effects(strong_runs)
-    plot_figure(strong_summary)
     print("Strong-attack export complete.")
 
 
