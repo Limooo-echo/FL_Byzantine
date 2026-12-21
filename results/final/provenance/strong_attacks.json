@@ -1,0 +1,48 @@
+{
+  "tasks": 260,
+  "verified": 260,
+  "missing": 0,
+  "states": {
+    "diverged": 8,
+    "complete": 252
+  },
+  "priorities": {
+    "P1": 60,
+    "P2": 200
+  },
+  "stages": {
+    "strong_exploratory": 60,
+    "strong_validation": 200
+  },
+  "environment": {
+    "code_sha256": "b393f132db73f7929749800e16d00fb9ba87a9e2be2d1ad2a7dd43e9222704b8",
+    "files": {
+      "src/aggregators.py": "ad7ab4d6bda9d53be6617232cbcab11905d4ad3fe60a738b69661d1c83918bd5",
+      "src/attacks.py": "d11172e9f3c78d083934d3a9af62ca1092b55f4102503b9cb546731075f19f6c",
+      "src/data.py": "d9edeb2ec1149337d5d8e05e976f935e9f8dd05f0b124fe3c539ce9ed7185eaa",
+      "src/diagnostics.py": "9e3b4ae4ff0312313ee2357cbf1862025f0c9901a3b9280c0e77cbbf301aee46",
+      "src/fl_trainer.py": "ec893362ba0d144b0e8bd63fadb6a8eaf6e361f0b7f19f77584bfe871d1f8ead",
+      "src/metrics.py": "ea83a7f40ac4f51f1aae346cdfe8905dd372f9cc9c3f24fccab14f3316a47b8a",
+      "src/model.py": "1e8f7a5245a2ac4cade592c6acc7f9cee633cb3ddaf13a81122b366bd959135d",
+      "src/__init__.py": "8a6ebd4c112c24dab3f5630b881280686747c6e839e74a65384852cbfdb99c07",
+      "run_experiments.py": "8f153eaa53d352b150f490d4e8ac7e567619603829a0db2a02b9cab9db355c71",
+      "scripts/build_manifest.py": "40c4e40295bec055e8d5225ae32c5f314ba977f99fb881e39f955b77dae065b3",
+      "scripts/run_queue.py": "eaf917fa4ee8ea17f21f8b10306f2625ea99bd202757f9a9f9307ee05a267f22"
+    },
+    "python": "3.12.3 | packaged by Anaconda, Inc. | (main, May  6 2024, 19:46:43) [GCC 11.2.0]",
+    "os": "Linux-5.15.0-170-generic-x86_64-with-glibc2.35",
+    "numpy": "2.1.3",
+    "scipy": "1.14.1",
+    "torch": "2.5.1+cu124",
+    "cuda": "12.4",
+    "cudnn": 90100,
+    "gpu": "NVIDIA GeForce RTX 4090",
+    "data": {
+      "t10k-images-idx3-ubyte.gz": "346e55b948d973a97e58d2351dde16a484bd415d4595297633bb08f03db6a073",
+      "t10k-labels-idx1-ubyte.gz": "67da17c76eaffca5446c3361aaab5c3cd6d1c2608764d35dfb1850b086bf8dd5",
+      "train-images-idx3-ubyte.gz": "3aede38d61863908ad78613f6a32ed271626dd12800ba2636569512369268a84",
+      "train-labels-idx1-ubyte.gz": "a04f17134ac03560a47e3764e11b92fc97de4d1bfaf8ba1a3aa29af54cc90845"
+    }
+  },
+  "source_sha256": "b393f132db73f7929749800e16d00fb9ba87a9e2be2d1ad2a7dd43e9222704b8"
+}
