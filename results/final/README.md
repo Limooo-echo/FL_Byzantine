@@ -48,3 +48,14 @@
 - 共有 1,107 个独立配置，1,042 个跑满 100 轮，65 个记录为数值发散。发散计 10% 准确率，人工补值不进入召回率和 Macro-F1。[完整索引](summaries/coverage.csv)列出各运行的 ID、种子、方法、参数和对应分析。
 - [常规运行](summaries/runs.csv)含 1,039 个独立配置。[等预算验证集](summaries/F8_tune/validation.csv)有 24 行，内含 4 个复用对照。[调参后评估](summaries/F8_eval/summary.csv)使用种子 55–57，共 48 次。单独列出，不能据此将跨种子变化全部归因于调参。
 - [主批代码与数据摘要](provenance/base.json)对应版本 `58ab2ec`，[补充批摘要](provenance/additional.json)对应包含范数裁剪的训练代码 `214a8ad`。摘要基于部署文件的原始字节。逐轮日志在服务器和本地归档中保存。Git 仓库只收录代码、汇总、校验信息和图表。
+
+## 强隐蔽与几何极限攻击补充（ALIE & Min-Max）
+
+在相同的强偏斜、异质步数、标准步数归一化（`Krum · capped` 限幅 2.5）和统一学习率（$\eta_\ell=0.05,\eta_s=1.0$）条件下，对 10 种方法在 13 个种子（探索组 42–44 与独立验证组 45–54）上补充了 260 组强攻击实验：符号对齐 **ALIE**（$z=1.5$，Baruch et al., NeurIPS 2019）与解析闭式 **Min-Max**（沿 $-\mu/\|\mu\|_2$ 贴合诚实两两直径边界，Shejwalkar & Houmansadr, NDSS 2021）。
+
+![10 种子独立验证下全攻击对比](figures/fig15_strong_attacks.png)
+
+- **ALIE（45–54，10 种子）**：中心裁剪（69.59%）显著高于固定半径范数裁剪（63.12%，配对差 +6.47 个百分点，95% 区间 `[+3.45, +9.49]`）、Bulyan（47.77%，+21.81 个百分点）和标准 Krum（34.62%，+34.97 个百分点）；`Bucket-Krum` 有 6/10 个种子发散，均值跌至 22.04%。
+- **Min-Max（45–54，10 种子）**：`Mean` 崩至 5.79%（低于随机水平），所有经典与分桶方法跌至 35.79%–52.77%；中心裁剪（67.18%）仍居第一，显著高于范数裁剪（63.39%，+3.79 个百分点，`[+1.95, +5.63]`）与 Bulyan（46.16%，+21.02 个百分点）。
+- 完整汇总见 [强攻击总览](strong_attacks/overview.md)、[配对置信区间](strong_attacks/paired_effects.csv)、[逐次明细](strong_attacks/runs.csv) 与 [运行校验元数据](provenance/strong_attacks.json)。
+
